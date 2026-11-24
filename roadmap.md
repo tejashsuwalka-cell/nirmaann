@@ -32,8 +32,8 @@
 - [x] Test signed-in creation, editing, saving, floors, exports and loading states on desktop/mobile.
 
 # BestSongForYou
-- [ ] Confirm whether the music app replaces this studio or belongs in a separate project (awaiting user choice).
-- [ ] Define how users receive song recommendations (awaiting user choice).
-- [ ] Prepare and verify the music app backend before frontend work (blocked by purpose and project scope).
-- [ ] Build the polished music experience with smooth scrolling/navigation and looping music-beat waiting states (blocked by purpose and project scope).
-- [ ] Create README, TRD and PRD for the agreed music app and summarize delivered work (blocked by purpose and project scope).
+- [x] Keep NIRMAAN untouched; build BestSongForYou in a separate Lovable project.
+- [x] Include all three recommendation methods: mood/activity, describing a feeling, and listening taste (favourite artists/genres/history).
+- [ ] Prepare and verify the music app backend before frontend work (awaiting a separate BestSongForYou project).
+- [ ] Build the polished music experience with smooth scrolling/navigation and looping music-beat waiting states (awaiting a separate BestSongForYou project and its backend).
+- [ ] Create README, TRD and PRD for the agreed music app and summarize delivered work (awaiting a separate BestSongForYou project).
