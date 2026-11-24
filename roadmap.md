@@ -30,3 +30,10 @@
 - [x] Fix the synchronized house-building loop and reduced-motion display.
 - [x] Cover navigation, session checks, project actions, 3D preparation, scanning and export waits.
 - [x] Test signed-in creation, editing, saving, floors, exports and loading states on desktop/mobile.
+
+# BestSongForYou
+- [ ] Confirm whether the music app replaces this studio or belongs in a separate project (awaiting user choice).
+- [ ] Define how users receive song recommendations (awaiting user choice).
+- [ ] Prepare and verify the music app backend before frontend work (blocked by purpose and project scope).
+- [ ] Build the polished music experience with smooth scrolling/navigation and looping music-beat waiting states (blocked by purpose and project scope).
+- [ ] Create README, TRD and PRD for the agreed music app and summarize delivered work (blocked by purpose and project scope).
