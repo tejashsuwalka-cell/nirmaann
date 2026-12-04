@@ -208,7 +208,9 @@
 html:has(.front-page) { scroll-behavior: smooth; }
 .front-page { overscroll-behavior-x: none; }
 .studio-footer { background: var(--popover); }
-.studio-loop-track { animation: studio-loop 36s linear infinite; animation-play-state: paused; }
+.studio-loop-track { animation: studio-loop 36s linear infinite; }
+.studio-loop[data-visible="false"] .studio-loop-track,
+.studio-loop[data-paused="true"] .studio-loop-track { animation-play-state: paused; }
 .studio-loop[data-visible="true"][data-paused="false"] .studio-loop-track { animation-play-state: running; }
 .studio-loop:focus-within .studio-loop-track { animation-play-state: paused; }
 @keyframes studio-loop { to { transform: translate3d(-50%, 0, 0); } }
@@ -225,9 +227,9 @@ html:has(.front-page) { scroll-behavior: smooth; }
     animation: courtyard-drift 24s ease-in-out infinite alternate;
     will-change: transform;
     backface-visibility: hidden;
-    animation-play-state: paused;
+    animation-play-state: running;
   }
-  .hero-image[data-visible="true"] { animation-play-state: running; }
+  .hero-image[data-visible="false"] { animation-play-state: paused; }
 }
 @keyframes courtyard-drift {
   from { transform: translate3d(-1%, 0, 0) scale(1.04); }
