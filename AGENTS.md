@@ -32,7 +32,7 @@ use the editor.
 <!-- AGENT-MEMORY:BEGIN -->
 - Managed social sign-in uses the generated Lovable helper and returns to the public login page; navigate only after the existing auth hook confirms the session to avoid callback redirect loops.
 - The courtyard uses a lighter mobile image, stable small-viewport height and compositor-only motion paused offscreen; page scrolling must not be captured by ordinary canvas wheel input.
-- The front-page footer is isolated from workspace routes; its CSS-only loop pauses offscreen, in hidden tabs and for reduced motion, while page scrolling stays native to avoid input lag.
+- The front-page footer is isolated from workspace routes; its CSS-only loop pauses offscreen and in hidden tabs, while page scrolling stays native to avoid input lag.
 - Floor-plan rules (audit scoring, geometry, layout types) live in plain TS under src/lib with no React/three imports, so they stay unit-testable (src/test/audit.test.ts).
 - Editing constraints and immutable history operations live in src/lib/editing.ts; canvas drag previews commit once on release so undo restores a complete gesture.
 - 3D uses vanilla three.js via src/lib/scene3d.ts (createViewer/buildLayoutGroup); the 2D canvas and 3D share the same pixel coordinates (20px = 1m, offset 360/260).
@@ -40,4 +40,5 @@ use the editor.
 - Window frame and wall cutouts share bounds from src/lib/window-geometry.ts to prevent mismatched openings; split view draws both from one layout and finish choices remain preview-only.
 - Use the shared HouseLoader/LoadingStatus for asynchronous waits; house paths share one timeline and fade together so each loop resets cleanly without changing control dimensions.
 - Keep `.env` committed (publishable Cloud values only); removing it from git leaves the published build without its backend URL and blanks the live site.
+- Loop animations (loader, footer, hero drift, 3D auto-rotate) run regardless of the OS reduced-motion setting, because the owner requires them always visible; the footer keeps its pause control instead.
 <!-- AGENT-MEMORY:END -->

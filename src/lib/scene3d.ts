@@ -338,8 +338,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   };
   renderer.domElement.addEventListener("wheel", pageScroll, { capture: true, passive: true });
   controls.enableDamping = true;
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  controls.autoRotate = !!opts.autoRotate && !reducedMotion;
+  controls.autoRotate = !!opts.autoRotate;
   controls.autoRotateSpeed = 1.1;
   controls.maxPolarAngle = Math.PI / 2.1;
   controls.enableZoom = opts.enableZoom ?? true;
@@ -396,7 +395,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
         sun.target.updateMatrixWorld();
       }
     },
-    setAutoRotate(on) { controls.autoRotate = on && !reducedMotion; },
+    setAutoRotate(on) { controls.autoRotate = on; },
     setParallax(x, y) { parallax.x = x; parallax.y = y; },
     dispose() {
       cancelAnimationFrame(raf);
