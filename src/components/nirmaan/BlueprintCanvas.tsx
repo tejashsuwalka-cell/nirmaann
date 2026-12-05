@@ -6,6 +6,7 @@ import {
 } from "@/lib/geometry";
 
 import { editWall, openingPosition, snapPoint } from "@/lib/editing";
+import { useTheme } from "@/lib/theme";
 
 export type Tool = "select" | "pan" | "wall" | "door" | "window" | FurnitureType;
 
@@ -89,6 +90,7 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
   const drag = useRef<{ id: string; x: number; y: number; original: Layout; endpoint?: 1 | 2 | undefined; pan?: { x: number; y: number } } | null>(null);
   useEffect(() => { if (zoom === 1) setPan({ x: 0, y: 0 }); }, [zoom]);
   useEffect(() => { setStart(null); }, [tool]);
+  const theme = useTheme();
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") setStart(null); };
     window.addEventListener("keydown", k);
@@ -166,7 +168,7 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
     if (hover && tool !== "select" && tool !== "pan") {
       ctx.beginPath(); ctx.arc(hover.x, hover.y, 4, 0, Math.PI * 2); ctx.fillStyle = C.preview; ctx.fill();
     }
-  }, [layout, selectedId, tool, start, hover, zoom, pan, ghost]);
+  }, [layout, selectedId, tool, start, hover, zoom, pan, ghost, theme]);
 
   const toCanvas = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();

@@ -1,3 +1,4 @@
+import { ThemeToggle } from "@/components/nirmaan/ThemeToggle";
 import { HouseLoader, PageLoader } from "@/components/nirmaan/HouseLoader";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -60,6 +61,7 @@ function Dashboard() {
         <div className="mx-auto flex max-w-7xl items-center justify-between px-1 py-4">
           <Logo />
           <div className="flex items-center gap-3">
+            <ThemeToggle />
             <span className="hidden text-sm text-muted-foreground sm:inline">Logged in as <b className="text-foreground">{displayName(user)}</b></span>
             <Button variant="ghost" disabled={signingOut} onClick={async () => { setSigningOut(true); try { await signOut(); nav({ to: "/" }); } catch { setSigningOut(false); toast.error("Could not sign out. Please try again."); } }}>{signingOut ? <HouseLoader label="Signing out" /> : <LogOut />} Sign Out</Button>
           </div>

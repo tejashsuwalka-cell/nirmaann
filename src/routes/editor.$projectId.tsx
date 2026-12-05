@@ -1,3 +1,4 @@
+import { ThemeToggle } from "@/components/nirmaan/ThemeToggle";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HouseLoader, LoadingStatus, PageLoader } from "@/components/nirmaan/HouseLoader";
@@ -164,7 +165,7 @@ function Editor() {
       };
       const floor = allFloors[active];
       if (!floor) return;
-      const { svg, width, height } = blueprintSvg(layout, { title: name || "Untitled Project", floor: floor.name, date: new Date().toLocaleDateString() }, { paper: col("--plan-background"), ink: col("--foreground"), faint: col("--plan-grid") });
+      const { svg, width, height } = blueprintSvg(layout, { title: name || "Untitled Project", floor: floor.name, date: new Date().toLocaleDateString() }, { paper: col("--blueprint-paper"), ink: col("--blueprint-ink"), faint: col("--blueprint-faint") });
       const file = `${(name || "blueprint").replace(/[^\w-]+/g, "-")}-${floor.name.replace(/\s+/g, "-").toLowerCase()}`;
       url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
       const download = (href: string, ext: string) => { const a = document.createElement("a"); a.download = `${file}.${ext}`; a.href = href; a.click(); };
@@ -204,6 +205,7 @@ function Editor() {
       <Input aria-label="Project name" value={name} onChange={e => setName(e.target.value)} className="w-40 flex-1 border-0 bg-transparent font-medium shadow-none sm:max-w-64" />
       <span className="text-xs text-muted-foreground">{saving ? <span className="flex items-center gap-1"><HouseLoader label="Saving project" />Saving…</span> : dirty ? "Unsaved" : <span className="flex items-center gap-1"><Check className="size-3 text-success" />Saved</span>}</span>
       <div className="ml-auto flex gap-1" inert={scanning}>
+        <ThemeToggle />
         <Button variant="ghost" size="icon" title="Undo (Ctrl/⌘ Z)" aria-label="Undo" disabled={!history.canUndo} onClick={back}><Undo2 /></Button>
         <Button variant="ghost" size="icon" title="Redo (Ctrl/⌘ Shift Z)" aria-label="Redo" disabled={!history.canRedo} onClick={forward}><Redo2 /></Button>
         <Button variant="outline" onClick={save} disabled={saving} aria-label="Save layout">{saving ? <HouseLoader label="Saving" /> : <Save />}<span className="hidden sm:inline">Save</span></Button>

@@ -41,4 +41,5 @@ use the editor.
 - Use the shared HouseLoader/LoadingStatus for asynchronous waits; house paths share one timeline and fade together so each loop resets cleanly without changing control dimensions.
 - Keep `.env` committed (publishable Cloud values only); removing it from git leaves the published build without its backend URL and blanks the live site.
 - Loop animations (loader, footer, hero drift, 3D auto-rotate) run regardless of the OS reduced-motion setting, because the owner requires them always visible; the footer keeps its pause control instead.
+- Theme is a `.dark` class on <html> managed by src/lib/theme.ts (boot script in the root head, default light); canvas code reads colour tokens at draw time and redraws on `useTheme()`, while blueprint downloads use the fixed `--blueprint-*` paper tokens so they print the same in either theme.
 <!-- AGENT-MEMORY:END -->

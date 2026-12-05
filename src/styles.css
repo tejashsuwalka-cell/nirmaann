@@ -56,6 +56,8 @@
   --color-border: var(--border);
   --color-primary-glow: var(--primary-glow);
   --color-sky: var(--sky);
+  --color-hero-ink: var(--hero-ink);
+  --color-hero-ink-contrast: var(--hero-ink-contrast);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
@@ -123,8 +125,15 @@
   --plan-wood: oklch(0.5 0.07 70);
   --plan-pot: oklch(0.6 0.12 45);
   --plan-background: oklch(1 0 0);
+  /* Downloaded blueprints stay on white paper in either theme so they print cleanly. */
+  --blueprint-paper: oklch(1 0 0);
+  --blueprint-ink: oklch(0.22 0.006 160);
+  --blueprint-faint: oklch(0.96 0.002 160);
   --plan-grid: oklch(0.96 0.002 160);
   --plan-grid-major: oklch(0.9 0.004 160);
+  /* Text over the hero photograph: same in both themes because the photo does not change. */
+  --hero-ink: oklch(0.985 0 0);
+  --hero-ink-contrast: oklch(0.22 0.006 160);
   --hero-scrim: linear-gradient(0deg, oklch(0.15 0.005 160 / 0.78), transparent 85%);
   --google-background: oklch(1 0 0);
   --google-border: oklch(0.568 0.005 165);
@@ -144,6 +153,53 @@
   --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
   --sidebar-border: oklch(0.929 0.013 255.508);
   --sidebar-ring: oklch(0.704 0.04 256.788);
+}
+
+.dark {
+  --background: oklch(0.17 0.006 160);
+  --foreground: oklch(0.94 0.004 160);
+  --card: oklch(0.22 0.006 160 / 0.75);
+  --card-foreground: oklch(0.94 0.004 160);
+  --popover: oklch(0.205 0.006 160);
+  --popover-foreground: oklch(0.94 0.004 160);
+  --primary: oklch(0.72 0.13 163);
+  --primary-foreground: oklch(0.17 0.02 163);
+  --primary-glow: oklch(0.8 0.12 163);
+  --secondary: oklch(0.28 0.03 163);
+  --secondary-foreground: oklch(0.88 0.06 163);
+  --muted: oklch(0.25 0.006 160);
+  --muted-foreground: oklch(0.72 0.012 160);
+  --accent: oklch(0.28 0.03 163);
+  --accent-foreground: oklch(0.88 0.06 163);
+  --destructive: oklch(0.65 0.21 27);
+  --destructive-foreground: oklch(0.985 0 0);
+  --success: oklch(0.72 0.17 150);
+  --success-soft: oklch(0.3 0.06 152);
+  --warning: oklch(0.78 0.15 70);
+  --warning-soft: oklch(0.3 0.05 80);
+  --border: oklch(0.32 0.008 160);
+  --input: oklch(0.32 0.008 160);
+  --ring: oklch(0.72 0.13 163);
+  --glass-bg: oklch(0.22 0.006 160 / 0.75);
+  --glass-border: oklch(1 0 0 / 0.1);
+  --plan-fabric: oklch(0.6 0.04 165);
+  --plan-cushion: oklch(0.74 0.04 165);
+  --plan-bed: oklch(0.72 0.015 240);
+  --plan-wood: oklch(0.62 0.07 70);
+  --plan-pot: oklch(0.68 0.12 45);
+  --plan-background: oklch(0.2 0.006 160);
+  --plan-grid: oklch(0.245 0.006 160);
+  --plan-grid-major: oklch(0.31 0.008 160);
+  --shadow-glass: 0 8px 32px -8px oklch(0 0 0 / 0.5), 0 1px 2px oklch(0 0 0 / 0.3);
+  --sidebar: oklch(0.17 0.006 160);
+  --sidebar-foreground: oklch(0.94 0.004 160);
+  --sidebar-primary: oklch(0.72 0.13 163);
+  --sidebar-primary-foreground: oklch(0.17 0.02 163);
+  --sidebar-accent: oklch(0.25 0.006 160);
+  --sidebar-accent-foreground: oklch(0.94 0.004 160);
+  --sidebar-border: oklch(0.32 0.008 160);
+  --sidebar-ring: oklch(0.72 0.13 163);
+  color-scheme: dark;
 }
 
 @utility glass {

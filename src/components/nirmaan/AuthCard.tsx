@@ -4,12 +4,13 @@ import { lovable } from "@/integrations/lovable";
 import { ALIVE_KEY, REMEMBER_KEY } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Logo } from "./Logo";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <div className="grid min-h-screen place-items-center bg-canvas px-4 py-10">
       <div className="w-full max-w-md border-t border-foreground py-8">
-        <Logo />
+        <div className="flex items-center justify-between gap-3"><Logo /><ThemeToggle /></div>
         <h1 className="mt-6 text-2xl font-extrabold tracking-tight text-foreground">{title}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
         <div className="mt-6">{children}</div>
