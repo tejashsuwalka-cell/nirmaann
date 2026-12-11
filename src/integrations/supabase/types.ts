@@ -14,45 +14,89 @@ export type Database = {
   }
   public: {
     Tables: {
+      profiles: {
+        Row: {
+          business_name: string
+          city: string
+          created_at: string
+          id: string
+          logo: string | null
+          phone: string
+          registration_no: string
+          updated_at: string
+          workspace_mode: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_name?: string
+          city?: string
+          created_at?: string
+          id: string
+          logo?: string | null
+          phone?: string
+          registration_no?: string
+          updated_at?: string
+          workspace_mode?: string
+        }
+        Update: {
+          business_name?: string
+          city?: string
+          created_at?: string
+          id?: string
+          logo?: string | null
+          phone?: string
+          registration_no?: string
+          updated_at?: string
+          workspace_mode?: string
+        }
+        Relationships: []
+      }
       projects: {
         Row: {
           created_at: string
-          doors: Json
-          floors: Json
-          furniture: Json
+          doors: NonNullable<Json>
+          floors: NonNullable<Json>
+          furniture: NonNullable<Json>
           id: string
           name: string
           owner_id: string
+          settings: NonNullable<Json>
+          share_token: string | null
           type: string
           updated_at: string
-          walls: Json
-          windows: Json
+          walls: NonNullable<Json>
+          windows: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          doors?: Json
-          floors?: Json
-          furniture?: Json
+          doors?: NonNullable<Json>
+          floors?: NonNullable<Json>
+          furniture?: NonNullable<Json>
           id?: string
           name?: string
           owner_id?: string
+          settings?: NonNullable<Json>
+          share_token?: string | null
           type?: string
           updated_at?: string
-          walls?: Json
-          windows?: Json
+          walls?: NonNullable<Json>
+          windows?: NonNullable<Json>
         }
         Update: {
           created_at?: string
-          doors?: Json
-          floors?: Json
-          furniture?: Json
+          doors?: NonNullable<Json>
+          floors?: NonNullable<Json>
+          furniture?: NonNullable<Json>
           id?: string
           name?: string
           owner_id?: string
+          settings?: NonNullable<Json>
+          share_token?: string | null
           type?: string
           updated_at?: string
-          walls?: Json
-          windows?: Json
+          walls?: NonNullable<Json>
+          windows?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -61,7 +105,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      get_shared_project: { Args: { p_token: string }; Returns: Json }
     }
     Enums: {
       [_ in never]: never

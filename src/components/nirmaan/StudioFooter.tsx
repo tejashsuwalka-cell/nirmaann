@@ -37,7 +37,7 @@ export function StudioFooter() {
       </Button>
     </div>
     <div className="mx-auto grid max-w-7xl gap-8 px-6 py-10 sm:grid-cols-2 sm:px-10">
-      <div><p className="font-mono text-xs text-primary">THE ARCHITECTURAL STUDIO</p><p className="mt-3 text-xl">Architecture begins with an idea.</p><p className="mt-4 text-sm text-muted-foreground">Created by <span className="text-foreground">Tejas Swalka</span></p></div>
+      <div><p className="font-mono text-xs text-primary">THE ARCHITECTURAL STUDIO</p><p className="mt-3 text-xl">Architecture begins with an idea.</p><p className="mt-4 text-sm text-muted-foreground">Created by <span className="text-foreground">Tejash Suwalka</span></p></div>
       <div className="min-w-0 sm:justify-self-end"><h2 className="text-sm font-medium">Contact</h2><div className="mt-3 flex flex-col items-start gap-3">
         <Button variant="link" asChild className="h-auto px-0"><a href="https://www.linkedin.com/in/tejash-suwalka-281860382/" target="_blank" rel="noopener noreferrer">LinkedIn <ArrowUpRight /><span className="sr-only"> (opens in a new tab)</span></a></Button>
         <Button variant="link" asChild className="h-auto max-w-full whitespace-normal px-0"><a href="mailto:tejashsuwalka@gmail.com"><Mail /><span className="break-all">tejashsuwalka@gmail.com</span></a></Button>

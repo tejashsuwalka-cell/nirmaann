@@ -291,8 +291,12 @@ html:has(.front-page) { scroll-behavior: smooth; }
 .editor-grid { display: grid; grid-template-columns: 64px minmax(0, 1fr) 248px; }
 .editor-stage { min-height: 540px; }
 .editor-tools { border-right: 1px solid var(--border); background: var(--popover); }
-.studio-enter { animation: studio-enter 500ms ease-out both; }
-@keyframes studio-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+.studio-enter { animation: studio-enter 900ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes studio-enter { from { opacity: 0; transform: translate3d(0, 22px, 0); filter: blur(6px); } to { opacity: 1; transform: translate3d(0, 0, 0); filter: blur(0); } }
+.studio-enter-late { animation-delay: 140ms; }
+/* Touch feedback: everything pressable gives a little under the finger and springs back. */
+.press { transition: transform 420ms cubic-bezier(0.22, 1.4, 0.36, 1), background-color 180ms ease, color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease; }
+.press:active:not(:disabled) { transform: scale(0.96); transition-duration: 90ms, 180ms, 180ms, 180ms, 180ms, 180ms; }
 @media (max-width: 900px) {
   .editor-grid { grid-template-columns: 56px minmax(0, 1fr); }
   .editor-grid .studio-panel { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); }
@@ -320,3 +324,9 @@ html:has(.front-page) { scroll-behavior: smooth; }
 @keyframes house-door { 0%, 48% { stroke-dashoffset: 1; opacity: 1; } 66%, 78% { stroke-dashoffset: 0; opacity: 1; } 94%, 100% { stroke-dashoffset: 0; opacity: 0; } }
 .soft-pulse { animation: soft-pulse 1.8s ease-in-out infinite; }
 @keyframes soft-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+.studio-select { display: block; width: 100%; height: 2.25rem; border-radius: 0.375rem; border: 1px solid var(--input); background: var(--background); color: var(--foreground); padding: 0 0.6rem; font-size: 0.875rem; }
+.studio-select:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.compass { filter: drop-shadow(0 4px 10px color-mix(in oklab, var(--foreground) 14%, transparent)); }
+.compass svg g { transform-box: view-box; transform-origin: 0 0; transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+.compass:active svg g, .compass[data-live] svg g { transition: none; }

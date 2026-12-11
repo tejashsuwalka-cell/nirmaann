@@ -4,6 +4,8 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { Door, FurnitureItem, Layout, WindowItem } from "./layout-types";
 import { FURNITURE_SIZE, OFFSET_X, OFFSET_Z, nearestWall } from "./geometry";
 import { windowBounds } from './window-geometry';
+import { isCurved, wallPoints } from './arcs';
+import type { SunPosition } from './sun';
 
 export type MaterialPreset = "oak" | "concrete" | "glass" | "sage" | "brick" | "plaster";
 export type FloorPreset = "oak" | "walnut" | "tile" | "terrazzo";
@@ -200,7 +202,7 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
   // Bounds for floor
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const extend = (x: number, y: number) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
-  layout.walls.forEach((w) => { extend(w.x1, w.y1); extend(w.x2, w.y2); });
+  layout.walls.forEach((w) => wallPoints(w, 12).forEach((p) => extend(p.x, p.y)));
   layout.furniture.forEach((f) => extend(f.x, f.y));
   if (!isFinite(minX)) { minX = 260; maxX = 460; minY = 160; maxY = 360; }
 
@@ -238,6 +240,18 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
   for (const w of layout.walls) {
     const dx = w.x2 - w.x1, dy = w.y2 - w.y1, len = Math.hypot(dx, dy);
     if (len < 1) continue;
+    if (isCurved(w)) {
+      // A curved wall is a run of short straight pieces that overlap slightly at each joint.
+      const pts = wallPoints(w, 28), h = w.height ?? WALL_H;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        if (!a || !b) continue;
+        const m = box(Math.hypot(b.x - a.x, b.y - a.y) + w.thickness * 0.25, h, w.thickness, wallMat, (a.x + b.x) / 2 - OFFSET_X, h / 2, (a.y + b.y) / 2 - OFFSET_Z);
+        m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+        root.add(m);
+      }
+      continue;
+    }
     const ux = dx / len, uy = dy / len, angle = Math.atan2(dy, dx), T = w.thickness, height = w.height ?? WALL_H;
     const seg = (s0: number, s1: number, y0: number, y1: number, extra = 0) => {
       if (s1 - s0 < 0.5 || y1 - y0 < 0.5) return;
@@ -285,10 +299,12 @@ export interface Viewer {
   setLayout: (layout: Layout, preset: MaterialPreset, refit?: boolean, floorPreset?: FloorPreset, stack?: Layout[]) => void;
   setAutoRotate: (on: boolean) => void;
   setParallax: (x: number, y: number) => void;
+  /** Light the model from a real sun position; null returns to the studio light. `north` = degrees north is turned clockwise from the top of the plan. */
+  setSun: (sun: SunPosition | null, north: number) => void;
   dispose: () => void;
 }
 
-export function createViewer(container: HTMLElement, opts: { autoRotate?: boolean | undefined; enableZoom?: boolean | undefined; onReady?: (() => void) | undefined } = {}): Viewer {
+export function createViewer(container: HTMLElement, opts: { autoRotate?: boolean | undefined; enableZoom?: boolean | undefined; onReady?: (() => void) | undefined; /** Called when the camera turns: its angle around the model in degrees. */ onTurn?: ((degrees: number) => void) | undefined } = {}): Viewer {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -324,7 +340,8 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   fill.position.set(-10, 8, -6);
   scene.add(fill);
 
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 64), new THREE.ShadowMaterial({ opacity: 0.12 }));
+  const groundShade = new THREE.ShadowMaterial({ opacity: 0.12 });
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 64), groundShade);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -349,6 +366,20 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   scene.add(pivot);
   let content: THREE.Group | null = null;
   const parallax = { x: 0, y: 0 };
+  const focus = new THREE.Vector3();
+  let reach = 8, study: { sun: SunPosition; north: number } | null = null, turned = NaN;
+  const light = () => {
+    sun.target.position.copy(focus); sun.target.updateMatrixWorld();
+    const span = Math.max(14, reach * 1.6);
+    sun.shadow.camera.left = sun.shadow.camera.bottom = -span; sun.shadow.camera.right = sun.shadow.camera.top = span;
+    sun.shadow.camera.far = span * 8; sun.shadow.camera.updateProjectionMatrix();
+    if (!study) { sun.position.set(focus.x + 10, 18, focus.z + 8); sun.intensity = 2.2; sun.color.set(0xfff4e0); fill.intensity = 0.6; groundShade.opacity = 0.12; return; }
+    const el = THREE.MathUtils.degToRad(Math.max(study.sun.elevation, 1)), az = THREE.MathUtils.degToRad(study.sun.azimuth + study.north), d = span * 2.5;
+    sun.position.set(focus.x + Math.cos(el) * Math.sin(az) * d, Math.sin(el) * d, focus.z - Math.cos(el) * Math.cos(az) * d);
+    const day = THREE.MathUtils.clamp(study.sun.elevation / 12, 0, 1), high = THREE.MathUtils.clamp(study.sun.elevation / 45, 0, 1);
+    sun.intensity = 3 * day; sun.color.set(0xff9a4d).lerp(new THREE.Color(0xfff7ea), high);
+    fill.intensity = 0.15 + 0.25 * day; groundShade.opacity = 0.1 + 0.25 * day;
+  };
 
   const resize = () => {
     const w = container.clientWidth || 1, h = container.clientHeight || 1;
@@ -366,6 +397,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
     pivot.rotation.y += (parallax.x * 0.25 - pivot.rotation.y) * 0.05;
     pivot.rotation.x += (parallax.y * 0.08 - pivot.rotation.x) * 0.05;
     controls.update();
+    if (opts.onTurn) { const a = Math.round(THREE.MathUtils.radToDeg(controls.getAzimuthalAngle()) * 2) / 2; if (a !== turned) { turned = a; opts.onTurn(a); } }
     renderer.render(scene, camera);
     if (!ready && content) { ready = true; opts.onReady?.(); }
   };
@@ -384,6 +416,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
       } else ({ root, center, radius } = buildLayoutGroup(layout, preset, floorPreset));
       content = root;
       pivot.add(root);
+      focus.copy(center); reach = Math.max(radius, 2); light();
       if (refit) {
         controls.target.copy(center);
         const verticalFov = THREE.MathUtils.degToRad(camera.fov);
@@ -391,12 +424,11 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
         const d = Math.max(radius, 2) / Math.sin(Math.min(verticalFov, horizontalFov) / 2) * 1.2;
         controls.maxDistance = Math.max(60, d * 2);
         camera.position.set(center.x + d * 0.75, d * 0.7, center.z + d * 0.85);
-        sun.target.position.copy(center);
-        sun.target.updateMatrixWorld();
       }
     },
     setAutoRotate(on) { controls.autoRotate = on; },
     setParallax(x, y) { parallax.x = x; parallax.y = y; },
+    setSun(position, north) { study = position ? { sun: position, north } : null; light(); },
     dispose() {
       cancelAnimationFrame(raf);
       ro.disconnect();

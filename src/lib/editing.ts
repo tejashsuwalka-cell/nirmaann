@@ -1,5 +1,6 @@
 import type { Layout, Wall } from './layout-types';
 import { nearestWall, GRID_SIZE, CANVAS_W, CANVAS_H } from './geometry';
+import { isCurved } from './arcs';
 
 export function snapPoint(x: number, y: number, walls: Wall[], enabled = true) {
   const bounded = { x: Math.max(0, Math.min(CANVAS_W, x)), y: Math.max(0, Math.min(CANVAS_H, y)) };
@@ -11,8 +12,9 @@ export function snapPoint(x: number, y: number, walls: Wall[], enabled = true) {
 }
 
 export function openingPosition(layout: Layout, x: number, y: number, width: number, excludeId?: string, wallId?: string) {
-  const s = nearestWall(x, y, layout.walls, wallId);
-  if (!s || s.dist > 30) return null;
+  // Doors and windows sit on straight walls only.
+  const s = nearestWall(x, y, layout.walls.filter(w => !isCurved(w)), wallId);
+  if (!s || s.dist > 30 || (wallId && s.wall.id !== wallId)) return null;
   const length = Math.hypot(s.wall.x2 - s.wall.x1, s.wall.y2 - s.wall.y1);
   if (length < width + 8) return null;
   const along = Math.max(width / 2 + 4, Math.min(length - width / 2 - 4, s.along));

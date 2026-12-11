@@ -30,3 +30,13 @@
 - [x] Fix the synchronized house-building loop and reduced-motion display.
 - [x] Cover navigation, session checks, project actions, 3D preparation, scanning and export waits.
 - [x] Test signed-in creation, editing, saving, floors, exports and loading states on desktop/mobile.
+
+# Core feature upgrade (five phases)
+- [x] Phase 1: metres ⇄ feet & inches everywhere; compass in 2D, 3D and exports.
+- [x] Phase 2: optional business profile; Professional ⇄ Simple workspace switch.
+- [x] Phase 3: freehand Sketch tool with shape recognition and morph animation; curved walls in 2D, 3D and exports.
+- [x] Phase 4: plot north + city; sunlight and shadow study in 3D.
+- [x] Phase 5: view-only share link with the owner's branding.
+- [x] Tests for the new rules and a signed-in check on desktop and phone.
+- [x] Premium motion pass: iOS-style spring animations across pages, panels, buttons and dialogs (Motion library), keeping scrolling native.
+- [x] Correct the creator name in the footer to Tejash Suwalka.

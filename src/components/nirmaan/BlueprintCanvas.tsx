@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import type { FurnitureItem, FurnitureType, Layout } from "@/lib/layout-types";
 import {
   CANVAS_H, CANVAS_W, DOOR_WIDTH, FURNITURE_SIZE, GRID_SIZE, WALL_THICKNESS, WINDOW_WIDTH,
-  distanceToSegment, nearestWall, uid, wallLengthLabel,
+  nearestWall, uid,
 } from "@/lib/geometry";
+import { distanceToWall, wallLength, wallMid, wallPoints, type Pt } from "@/lib/arcs";
+import { formatLength, type Units } from "@/lib/units";
+import { morphFrames, recognise } from "@/lib/sketch";
 
 import { editWall, openingPosition, snapPoint } from "@/lib/editing";
 import { useTheme } from "@/lib/theme";
 
-export type Tool = "select" | "pan" | "wall" | "door" | "window" | FurnitureType;
+export type Tool = "select" | "pan" | "wall" | "sketch" | "door" | "window" | FurnitureType;
 
 interface Props {
   layout: Layout;
@@ -21,6 +24,7 @@ interface Props {
   snapEnabled: boolean;
   onNotice: (message: string) => void;
   ghost?: Layout | undefined;
+  units?: Units | undefined;
 }
 
 // Canvas drawing colours (blueprint palette from the spec)
@@ -70,6 +74,11 @@ function hitFurniture(f: FurnitureItem, x: number, y: number) {
   return Math.abs(lx) <= w / 2 + 3 && Math.abs(ly) <= d / 2 + 3;
 }
 
+function trace(ctx: CanvasRenderingContext2D, pts: Pt[]) {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+}
+
 function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color = C.ink) {
   ctx.font = "500 11px 'IBM Plex Sans', sans-serif";
   const m = ctx.measureText(text).width;
@@ -79,7 +88,7 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.fillStyle = color; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, x, y + 0.5);
 }
 
-export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedId, onSelect, zoom, onZoom, snapEnabled, onNotice, ghost }: Props) {
+export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedId, onSelect, zoom, onZoom, snapEnabled, onNotice, ghost, units = "m" }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [draft, setDraft] = useState<Layout | null>(null);
   const layout = draft ?? savedLayout;
@@ -114,14 +123,14 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
 
     if (ghost) {
       ctx.save(); ctx.globalAlpha = 0.35; ctx.setLineDash([6, 5]); ctx.strokeStyle = C.swing;
-      for (const w of ghost.walls) { ctx.lineWidth = w.thickness * 0.6; ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke(); }
+      for (const w of ghost.walls) { ctx.lineWidth = w.thickness * 0.6; trace(ctx, wallPoints(w)); ctx.stroke(); }
       ctx.restore();
     }
-    ctx.lineCap = "butt";
+    ctx.lineCap = "butt"; ctx.lineJoin = "round";
     for (const w of layout.walls) {
       ctx.strokeStyle = w.id === selectedId ? C.sel : w.color ?? C.wall;
       ctx.lineWidth = w.thickness;
-      ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke();
+      trace(ctx, wallPoints(w)); ctx.stroke();
     }
     const selectedWall = layout.walls.find(w => w.id === selectedId);
     if (selectedWall && tool === "select") {
@@ -130,7 +139,7 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
         ctx.beginPath(); ctx.arc(p.x, p.y, 6 / zoom, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
     }
-    for (const w of layout.walls) label(ctx, wallLengthLabel(w), (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2 - 16, w.id === selectedId ? C.sel : C.ink);
+    for (const w of layout.walls) { const m = wallMid(w); label(ctx, formatLength(wallLength(w), units, 1), m.x, m.y - 16, w.id === selectedId ? C.sel : C.ink); }
 
     for (const win of layout.windows) {
       const s = nearestWall(win.x, win.y, layout.walls, win.wallId);
@@ -163,12 +172,47 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
       ctx.strokeStyle = C.preview; ctx.lineWidth = 12; ctx.globalAlpha = 0.7; ctx.setLineDash([10, 8]);
       ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(hover.x, hover.y); ctx.stroke();
       ctx.setLineDash([]); ctx.globalAlpha = 1;
-      label(ctx, wallLengthLabel({ x1: start.x, y1: start.y, x2: hover.x, y2: hover.y }), (start.x + hover.x) / 2, (start.y + hover.y) / 2 - 16, C.preview);
+      label(ctx, formatLength(Math.hypot(hover.x - start.x, hover.y - start.y), units, 1), (start.x + hover.x) / 2, (start.y + hover.y) / 2 - 16, C.preview);
     }
-    if (hover && tool !== "select" && tool !== "pan") {
+    if (hover && tool !== "select" && tool !== "pan" && tool !== "sketch") {
       ctx.beginPath(); ctx.arc(hover.x, hover.y, 4, 0, Math.PI * 2); ctx.fillStyle = C.preview; ctx.fill();
     }
-  }, [layout, selectedId, tool, start, hover, zoom, pan, ghost, theme]);
+  }, [layout, selectedId, tool, start, hover, zoom, pan, ghost, theme, units]);
+
+  // Freehand sketching draws on its own layer, so only the stroke moves while it settles into shape.
+  const inkRef = useRef<HTMLCanvasElement>(null);
+  const sketch = useRef<{ pts: Pt[]; settling: boolean; hold: number; raf: number } | null>(null);
+  const ink = (pts: Pt[] | null, width = 3, alpha = 1) => {
+    const cv = inkRef.current, ctx = cv?.getContext("2d");
+    if (!cv || !ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (cv.width !== CANVAS_W * dpr) { cv.width = CANVAS_W * dpr; cv.height = CANVAS_H * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    if (!pts || pts.length < 2) return;
+    ctx.translate(CANVAS_W / 2 + pan.x, CANVAS_H / 2 + pan.y); ctx.scale(zoom, zoom); ctx.translate(-CANVAS_W / 2, -CANVAS_H / 2);
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = C.preview; ctx.lineWidth = width; ctx.globalAlpha = alpha;
+    trace(ctx, pts); ctx.stroke();
+  };
+  const settle = () => {
+    const s = sketch.current;
+    if (!s || s.settling) return;
+    s.settling = true; window.clearTimeout(s.hold);
+    const result = recognise(s.pts, p => snapPoint(p.x, p.y, savedLayout.walls, snapEnabled));
+    if (!result) { sketch.current = null; ink(null); if (s.pts.length > 6) onNotice("That shape wasn't clear — try a line, a box, a circle or a single curve."); return; }
+    const { from, to } = morphFrames(s.pts, result), began = performance.now(), duration = 420;
+    const frame = (now: number) => {
+      const t = Math.min(1, (now - began) / duration);
+      // Spring: overshoots slightly, then rests on the exact shape.
+      const k = 1 - Math.exp(-6.5 * t) * Math.cos(9 * t) * (1 - t);
+      ink(from.map((p, i) => { const q = to[i] ?? p; return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k }; }), 3 + (WALL_THICKNESS - 3) * Math.min(1, t * 1.4), 0.9);
+      if (t < 1) { s.raf = requestAnimationFrame(frame); return; }
+      sketch.current = null;
+      onChange({ ...savedLayout, walls: [...savedLayout.walls, ...result.walls.map(w => ({ ...w, id: uid("wall") }))] });
+      requestAnimationFrame(() => ink(null));
+    };
+    s.raf = requestAnimationFrame(frame);
+  };
+  useEffect(() => () => { const s = sketch.current; if (s) { window.clearTimeout(s.hold); cancelAnimationFrame(s.raf); } }, []);
 
   const toCanvas = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -182,7 +226,7 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
       const a = s?.angle ?? 0, dx = x - item.x, dy = y - item.y;
       if (Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= item.width / 2 && Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) < 12 / zoom) return item.id;
     }
-    for (const w of layout.walls) if (distanceToSegment(x, y, w.x1, w.y1, w.x2, w.y2) < Math.max(w.thickness / 2, 10 / zoom)) return w.id;
+    for (const w of layout.walls) if (distanceToWall(x, y, w) < Math.max(w.thickness / 2, 10 / zoom)) return w.id;
     return null;
   };
   const point = (raw: { x: number; y: number }, shift = false) => {
@@ -205,6 +249,11 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
       if (id) { drag.current = { id, x: raw.x, y: raw.y, original: savedLayout, endpoint }; e.currentTarget.setPointerCapture(e.pointerId); }
       return;
     }
+    if (tool === "sketch") {
+      if (sketch.current) return;
+      sketch.current = { pts: [raw], settling: false, hold: 0, raf: 0 };
+      e.currentTarget.setPointerCapture(e.pointerId); return;
+    }
     if (tool === "wall") {
       if (!start) { setStart(p); return; }
       if (Math.hypot(p.x - start.x, p.y - start.y) < 5) { setStart(null); return; }
@@ -226,7 +275,16 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
     onChange({ ...layout, furniture: [...layout.furniture, f] }); onSelect(f.id);
   };
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const raw = toCanvas(e), d = drag.current;
+    const raw = toCanvas(e), d = drag.current, s = sketch.current;
+    if (s) {
+      if (s.settling) return;
+      const prev = s.pts[s.pts.length - 1];
+      if (prev && Math.hypot(raw.x - prev.x, raw.y - prev.y) < 2 / zoom) return;
+      s.pts.push(raw); ink(s.pts);
+      // Holding the pen still tidies the shape, just like lifting it.
+      window.clearTimeout(s.hold); s.hold = window.setTimeout(settle, 550);
+      return;
+    }
     if (d?.pan) {
       const r = e.currentTarget.getBoundingClientRect();
       setPan({ x: d.pan.x + (e.clientX - d.x) * CANVAS_W / r.width, y: d.pan.y + (e.clientY - d.y) * CANVAS_H / r.height }); return;
@@ -253,12 +311,15 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
     if (!hover || hover.x !== p.x || hover.y !== p.y) setHover(p);
   };
   const finish = (e: React.PointerEvent<HTMLCanvasElement>, cancel = false) => {
+    const s = sketch.current;
+    if (s && !s.settling) { if (cancel) { window.clearTimeout(s.hold); sketch.current = null; ink(null); } else settle(); }
     if (draftRef.current && !cancel) onChange(draftRef.current);
     draftRef.current = null; setDraft(null); drag.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
   return (
+    <div className="relative">
     <canvas
       ref={ref}
       onPointerDown={onDown}
@@ -273,5 +334,7 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
       className={`block h-auto w-full ${tool === "pan" ? "touch-none cursor-grab" : tool === "select" ? "touch-pan-y cursor-default" : "touch-none cursor-crosshair"}`}
       style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}` }}
     />
+    <canvas ref={inkRef} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
+    </div>
   );
 }

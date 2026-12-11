@@ -5,13 +5,17 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BlueprintCanvas } from "@/components/nirmaan/BlueprintCanvas";
-import { DoorOpen, LayoutGrid, LogOut, Plus, Sofa, SquareDashed, Trash2, ArrowRight, Ruler } from "lucide-react";
+import { DoorOpen, LayoutGrid, LogOut, Plus, Sofa, SquareDashed, Trash2, ArrowRight, Ruler, UserRound } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Logo } from "@/components/nirmaan/Logo";
 import { displayName, useAuth } from "@/hooks/useAuth";
 import { listProjects } from "@/lib/projects";
+import { useProfile } from "@/lib/profile";
+import { AnimatePresence, motion } from "motion/react";
+import { Reveal, SOFT_SPRING, SPRING } from "@/components/nirmaan/Motion";
+import { MODES, ProfileDialog } from "@/components/nirmaan/ProfileDialog";
 
 export const Route = createFileRoute("/dashboard")({
   ssr: false,
@@ -32,6 +36,11 @@ function Dashboard() {
   const qc = useQueryClient();
   const [title, setTitle] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const profile = useProfile(user?.id);
+  const [profileOpen, setProfileOpen] = useState(false);
+  // First visit: ask how they will use the studio (one account, switchable later).
+  const isNew = profile.isSuccess && profile.data === null;
+  useEffect(() => { if (isNew) setProfileOpen(true); }, [isNew]);
 
   useEffect(() => { if (!loading && !user && !signingOut) nav({ to: "/login" }); }, [loading, user, nav, signingOut]);
 
@@ -62,13 +71,14 @@ function Dashboard() {
           <Logo />
           <div className="flex items-center gap-3">
             <ThemeToggle />
-            <span className="hidden text-sm text-muted-foreground sm:inline">Logged in as <b className="text-foreground">{displayName(user)}</b></span>
+            <Button variant="outline" onClick={() => setProfileOpen(true)} aria-label="Profile"><UserRound /><span className="hidden sm:inline">{profile.data?.business_name || "Profile"}</span><span className="rounded-full bg-secondary px-2 py-0.5 font-mono text-[10px] text-secondary-foreground">{MODES.find(m => m.id === (profile.data?.workspace_mode ?? "pro"))?.short}</span></Button>
+            <span className="hidden text-sm text-muted-foreground lg:inline">Logged in as <b className="text-foreground">{displayName(user)}</b></span>
             <Button variant="ghost" disabled={signingOut} onClick={async () => { setSigningOut(true); try { await signOut(); nav({ to: "/" }); } catch { setSigningOut(false); toast.error("Could not sign out. Please try again."); } }}>{signingOut ? <HouseLoader label="Signing out" /> : <LogOut />} Sign Out</Button>
           </div>
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-5 py-10 sm:px-10">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <Reveal className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="font-display text-5xl text-foreground">Your Projects</h1>
             <p className="mt-2 font-mono text-xs text-muted-foreground">STUDIO / PROJECT ARCHIVE</p>
@@ -77,7 +87,7 @@ function Dashboard() {
             <Input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="New project title" placeholder="Project name" className="h-10 min-w-0 flex-1 bg-popover sm:w-56" />
             <Button type="submit" variant="hero" className="h-10" disabled={create.isPending}>{create.isPending ? <HouseLoader label="Creating project" /> : <Plus />} Create Project</Button>
           </form>
-        </div>
+        </Reveal>
 
         {queryError ? <div role="alert" className="mt-10 space-y-4"><p>Could not load your projects.</p><Button variant="outline" onClick={() => refetch()}>Retry</Button></div> : isLoading ? (
           <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="soft-pulse grid h-64 place-items-center rounded-md bg-muted text-primary">{i === 0 && <HouseLoader className="size-8" label="Loading projects" />}</div>)}</div>
@@ -90,8 +100,8 @@ function Dashboard() {
           </div>
         ) : (
           <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {projects.map((p) => (
-              <article key={p.id} className="studio-surface group flex flex-col overflow-hidden rounded-md transition-shadow hover:shadow-glass">
+            <AnimatePresence mode="popLayout">{projects.map((p, i) => (
+              <motion.article layout key={p.id} initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.94 }} whileHover={{ y: -5 }} transition={{ ...SOFT_SPRING, delay: Math.min(i, 8) * 0.05, layout: SPRING }} className="studio-surface group flex flex-col overflow-hidden rounded-md transition-shadow hover:shadow-glass">
                 <Link to="/editor/$projectId" params={{ projectId: p.id }} aria-label={`Open ${p.name}`} className="pointer-events-auto block border-b border-border">
                   <div className="pointer-events-none"><BlueprintCanvas layout={p} tool="select" selectedId={null} onSelect={() => {}} onChange={() => {}} zoom={1} onZoom={() => {}} snapEnabled onNotice={() => {}} /></div>
                 </Link>
@@ -113,11 +123,12 @@ function Dashboard() {
                   <span className="text-xs text-muted-foreground">Updated {new Date(p.updated_at).toLocaleDateString()}</span>
                   <Button variant="hero" size="sm" asChild><Link to="/editor/$projectId" params={{ projectId: p.id }}>Open Editor <ArrowRight /></Link></Button>
                 </div>
-              </article>
-            ))}
+              </motion.article>
+            ))}</AnimatePresence>
           </div>
         )}
       </main>
+      {profile.isSuccess && <ProfileDialog userId={user.id} profile={profile.data} open={profileOpen} onOpenChange={setProfileOpen} />}
     </div>
   );
 }

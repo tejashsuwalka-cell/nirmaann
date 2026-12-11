@@ -1,4 +1,5 @@
 import type { Layout } from "./layout-types";
+import { entranceFacing } from "./orientation";
 
 export interface AuditResult { score: number; passed: boolean; warnings: string[]; suggestions: string[]; tips: string[] }
 
@@ -9,7 +10,8 @@ export const VASTU_TIPS = [
   "Plan tip: keep at least 0.9m clear walking paths between furniture.",
 ];
 
-export function runAudit(layout: Pick<Layout, "walls" | "doors" | "windows">): AuditResult {
+/** `north` = degrees the plan's north is turned clockwise from the top of the sheet. */
+export function runAudit(layout: Pick<Layout, "walls" | "doors" | "windows">, north = 0): AuditResult {
   const { walls, doors, windows } = layout;
   const warnings: string[] = [];
   const suggestions: string[] = [];
@@ -26,6 +28,8 @@ export function runAudit(layout: Pick<Layout, "walls" | "doors" | "windows">): A
   if (doors.length === 0) { score -= 25; warnings.push("No access point: Layout requires at least 1 ingress door."); }
   if (windows.length === 0) { score -= 15; warnings.push("No natural light: Layout has no fenestration."); }
   else suggestions.push(`Good natural lighting: Layout contains ${windows.length} window(s).`);
+  const facing = entranceFacing(layout, north);
+  if (facing) suggestions.push(["North", "East", "North-East"].includes(facing) ? `Main entrance faces ${facing} — favourable in Vastu.` : `Main entrance faces ${facing}. Vastu favours a North, East or North-East entrance.`);
   score = Math.max(0, Math.min(100, score));
   return { score, passed: score >= 70 && warnings.length === 0, warnings, suggestions, tips: VASTU_TIPS };
 }

@@ -42,4 +42,11 @@ use the editor.
 - Keep `.env` committed (publishable Cloud values only); removing it from git leaves the published build without its backend URL and blanks the live site.
 - Loop animations (loader, footer, hero drift, 3D auto-rotate) run regardless of the OS reduced-motion setting, because the owner requires them always visible; the footer keeps its pause control instead.
 - Theme is a `.dark` class on <html> managed by src/lib/theme.ts (boot script in the root head, default light); canvas code reads colour tokens at draw time and redraws on `useTheme()`, while blueprint downloads use the fixed `--blueprint-*` paper tokens so they print the same in either theme.
+- Lengths are stored in canvas px/metres only; feet-inches is a display/parse layer in src/lib/units.ts chosen by `projects.settings.units`, so stored drawings never change when units switch.
+- Per-project choices (units, north angle, city/latitude) live in `projects.settings` jsonb, read through `normalizeSettings` and saved with the layout; north is degrees clockwise from the sheet top and is shared by the 2D compass, 3D compass, audit and blueprint sheet.
+- A curved wall is a normal wall with a signed `curve` bulge (src/lib/arcs.ts); every renderer draws it from `wallPoints`, and doors/windows are restricted to straight walls in `openingPosition`.
+- Freehand recognition (src/lib/sketch.ts) is pure TS; the canvas animates the stroke on a separate overlay canvas so the plan canvas does not redraw during the morph.
+- Business details and the Professional/Simple workspace are one `profiles` row per user (not roles); Simple only hides controls in the UI. The logo is a small data URL on that row so sheets and shared pages need no storage bucket.
+- View-only sharing uses `projects.share_token` and the SECURITY DEFINER `get_shared_project` RPC, which returns only that project and the owner's public business fields; do not add an anon SELECT policy on projects or profiles.
+- UI motion uses the `motion` package with the shared springs in src/components/nirmaan/Motion.tsx; SSR-rendered above-the-fold content uses CSS (`studio-enter`, `press`) so it never waits on JavaScript, and page scrolling stays native (no scroll-hijacking library).
 <!-- AGENT-MEMORY:END -->

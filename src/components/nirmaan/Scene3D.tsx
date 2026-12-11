@@ -2,21 +2,28 @@ import { useEffect, useRef, useState } from "react";
 import type { Layout } from "@/lib/layout-types";
 import { createViewer, type FloorPreset, type MaterialPreset, type Viewer } from "@/lib/scene3d";
 import { LoadingStatus } from "./HouseLoader";
+import { Compass } from "./Compass";
+import type { SunPosition } from "@/lib/sun";
 
-interface Props { layout: Layout; preset: MaterialPreset; floorPreset?: FloorPreset; autoRotate: boolean; stack?: Layout[] | undefined; parallax?: boolean; enableZoom?: boolean; className?: string }
+interface Props { layout: Layout; preset: MaterialPreset; floorPreset?: FloorPreset; autoRotate: boolean; stack?: Layout[] | undefined; parallax?: boolean; enableZoom?: boolean; className?: string; /** Show a compass that turns with the camera; the number is where north sits on the plan. */ north?: number | undefined; /** Light the model from this sun position instead of the studio light. */ sun?: SunPosition | null | undefined }
 
-export function Scene3D({ layout, preset, floorPreset = "oak", autoRotate, stack, parallax, enableZoom, className }: Props) {
+export function Scene3D({ layout, preset, floorPreset = "oak", autoRotate, stack, parallax, enableZoom, className, north, sun }: Props) {
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const fitted = useRef(false);
+  const rose = useRef<SVGGElement>(null);
+  const heading = useRef({ north: north ?? 0, camera: 0 });
+  const point = () => { if (rose.current) rose.current.style.transform = `rotate(${heading.current.north + heading.current.camera}deg)`; };
+  heading.current.north = north ?? 0;
+  useEffect(point, [north]);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     let v: Viewer;
-    try { v = createViewer(el, { autoRotate, enableZoom, onReady: () => { el.setAttribute("data-scene-ready", "true"); setReady(true); } }); }
+    try { v = createViewer(el, { autoRotate, enableZoom, onReady: () => { el.setAttribute("data-scene-ready", "true"); setReady(true); }, onTurn: a => { heading.current.camera = a; point(); } }); }
     catch { setError(true); return; }
     viewer.current = v;
     fitted.current = false;
@@ -40,6 +47,8 @@ export function Scene3D({ layout, preset, floorPreset = "oak", autoRotate, stack
 
 
   useEffect(() => { viewer.current?.setAutoRotate(autoRotate); }, [autoRotate]);
+  const azimuth = sun?.azimuth, elevation = sun?.elevation;
+  useEffect(() => { viewer.current?.setSun(azimuth === undefined || elevation === undefined ? null : { azimuth, elevation }, north ?? 0); }, [azimuth, elevation, north]);
 
-  return <div className={`relative ${className ?? ""}`} aria-busy={!ready && !error}><div ref={ref} className="h-full w-full" />{!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-background"><LoadingStatus label="Preparing 3D view" /></div>}{error && <div role="alert" className="absolute inset-0 grid place-items-center bg-background p-6 text-center text-muted-foreground">3D is unavailable on this device. Your 2D plan remains editable.</div>}</div>;
+  return <div className={`relative ${className ?? ""}`} aria-busy={!ready && !error}><div ref={ref} className="h-full w-full" />{north !== undefined && <Compass live angle={north} roseRef={rose} className="pointer-events-none absolute right-3 top-3" />}{!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-background"><LoadingStatus label="Preparing 3D view" /></div>}{error && <div role="alert" className="absolute inset-0 grid place-items-center bg-background p-6 text-center text-muted-foreground">3D is unavailable on this device. Your 2D plan remains editable.</div>}</div>;
 }

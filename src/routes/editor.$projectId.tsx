@@ -2,7 +2,7 @@ import { ThemeToggle } from "@/components/nirmaan/ThemeToggle";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HouseLoader, LoadingStatus, PageLoader } from "@/components/nirmaan/HouseLoader";
-import { ArrowLeft, BedDouble, Box, Check, ClipboardCheck, DoorOpen, Eraser, Flower2, LayoutGrid, MousePointer2, PencilRuler, RotateCw, Save, Sofa, SquareDashed, Tv, Trash2, Wand2, Undo2, Redo2, Hand, Minus, Plus, Scan, Magnet, Download, Pause, Play, Columns2, Upload, FileDown, Layers } from "lucide-react";
+import { ArrowLeft, BedDouble, Box, Check, ClipboardCheck, DoorOpen, Eraser, Flower2, LayoutGrid, MousePointer2, PencilRuler, RotateCw, Save, Sofa, SquareDashed, Tv, Trash2, Wand2, Undo2, Redo2, Hand, Minus, Plus, Scan, Magnet, Download, Pause, Play, Columns2, Upload, FileDown, Layers, Share2, Spline, Copy, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BlueprintCanvas, type Tool } from "@/components/nirmaan/BlueprintCanvas";
@@ -10,7 +10,7 @@ import { Scene3D } from "@/components/nirmaan/Scene3D";
 import { AuditDrawer } from "@/components/nirmaan/AuditDrawer";
 import { useAuth } from "@/hooks/useAuth";
 import { useLayoutHistory } from "@/hooks/useLayoutHistory";
-import { getProject, saveProject } from "@/lib/projects";
+import { getProject, saveProject, setSharing } from "@/lib/projects";
 import { emptyLayout, type Layout } from "@/lib/layout-types";
 import { presetLayout, GRID_SIZE } from "@/lib/geometry";
 import { editWall, openingPosition, removeItem } from "@/lib/editing";
@@ -21,6 +21,20 @@ import { useServerFn } from "@tanstack/react-start";
 import { floorName, planToLayout, type Floor } from "@/lib/floors";
 import { blueprintSvg } from "@/lib/blueprint-export";
 import { scanBlueprint } from "@/lib/blueprint-scan.functions";
+import { useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
+import { Pill, SOFT_SPRING, SPRING } from "@/components/nirmaan/Motion";
+import { Compass } from "@/components/nirmaan/Compass";
+import { MODES } from "@/components/nirmaan/ProfileDialog";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DEFAULT_SETTINGS, normalizeSettings, type ProjectSettings } from "@/lib/settings";
+import { formatLength, formatMetres, parseLength, type Units } from "@/lib/units";
+import { isCurved, wallLength } from "@/lib/arcs";
+import { CITIES, MONTHS, midMonthDay, solarPosition } from "@/lib/sun";
+import { EMPTY_PROFILE, profileKey, saveProfile, useProfile, type WorkspaceMode } from "@/lib/profile";
+import { directionName } from "@/lib/orientation";
 
 export const Route = createFileRoute("/editor/$projectId")({
   ssr: false,
@@ -37,7 +51,7 @@ export const Route = createFileRoute("/editor/$projectId")({
 
 const TOOLS: { id: Tool; label: string; icon: typeof Sofa }[] = [
   { id: "select", label: "Select", icon: MousePointer2 }, { id: "pan", label: "Pan", icon: Hand },
-  { id: "wall", label: "Wall", icon: SquareDashed }, { id: "door", label: "Door", icon: DoorOpen },
+  { id: "wall", label: "Wall", icon: SquareDashed }, { id: "sketch", label: "Sketch", icon: Spline }, { id: "door", label: "Door", icon: DoorOpen },
   { id: "window", label: "Window", icon: LayoutGrid }, { id: "sofa", label: "Sofa", icon: Sofa },
   { id: "bed", label: "Bed", icon: BedDouble }, { id: "plant", label: "Plant", icon: Flower2 }, { id: "tv_unit", label: "TV unit", icon: Tv },
 ];
@@ -73,10 +87,37 @@ function Editor() {
   const [exporting, setExporting] = useState<"svg" | "png" | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const scan = useServerFn(scanBlueprint);
+  const [settings, setSettings] = useState<ProjectSettings>(DEFAULT_SETTINGS);
+  const [shareToken, setShareToken] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [sharing, setSharingBusy] = useState(false);
+  const [sunOn, setSunOn] = useState(false);
+  const [hour, setHour] = useState(10);
+  const [month, setMonth] = useState(() => new Date().getMonth());
+  const qc = useQueryClient();
+  const profile = useProfile(userId).data;
+  const simple = profile?.workspace_mode === "client";
+  const { units } = settings;
+  const patchSettings = (patch: Partial<ProjectSettings>) => setSettings(v => ({ ...v, ...patch }));
+  const sun = useMemo(() => sunOn ? solarPosition(settings.latitude, midMonthDay(month), hour) : null, [sunOn, settings.latitude, month, hour]);
+  const switchWorkspace = async () => {
+    if (!userId) return;
+    const next = { ...(profile ?? EMPTY_PROFILE), workspace_mode: (simple ? "pro" : "client") as WorkspaceMode };
+    qc.setQueryData(profileKey(userId), next);
+    try { await saveProfile(userId, next); toast.success(`${simple ? "Professional" : "Simple"} workspace`); }
+    catch { qc.setQueryData(profileKey(userId), profile ?? null); toast.error("Could not switch workspace. Please try again."); }
+  };
+  const share = async (on: boolean) => {
+    setSharingBusy(true);
+    try { setShareToken(await setSharing(projectId, on)); if (!on) toast.success("Sharing stopped — the old link no longer works"); }
+    catch { toast.error("Could not update sharing. Please try again."); }
+    finally { setSharingBusy(false); }
+  };
+  const shareUrl = shareToken ? `${window.location.origin}/view/${shareToken}` : "";
   const allFloors = floors.map((f, i) => (i === active ? { ...f, layout } : f));
   const stack = useMemo(() => showAll && allFloors.length > 1 ? allFloors.map(f => f.layout) : undefined, [showAll, floors, active, layout]); // eslint-disable-line react-hooks/exhaustive-deps
-  const latest = useRef({ name, floors: allFloors }); latest.current = { name, floors: allFloors };
-  const dirty = loaded && JSON.stringify({ name, floors: allFloors }) !== saved;
+  const latest = useRef({ name, floors: allFloors, settings }); latest.current = { name, floors: allFloors, settings };
+  const dirty = loaded && JSON.stringify({ name, floors: allFloors, settings }) !== saved;
   const switchFloor = (i: number) => { const floor = allFloors[i]; if (scanning || i === active || !floor) return; setFloors(allFloors); setActive(i); history.reset(floor.layout); setSelected(null); setTool("select"); };
   const addFloor = () => { if (scanning) return; const next = [...allFloors, { id: `floor_${Date.now()}`, name: floorName(allFloors.length), layout: { ...emptyLayout(), walls: layout.walls.map(w => ({ ...w })) } }]; setFloors(next); setActive(next.length - 1); const added = next.at(-1); if (added) history.reset(added.layout); setSelected(null); toast.success("New floor added with the walls of the floor below"); };
   const removeFloor = () => { const floor = allFloors[active]; if (scanning || active === 0 || !floor || !confirm(`Delete ${floor.name}?`)) return; const next = allFloors.filter((_, i) => i !== active).map((f, i) => i === 0 ? f : { ...f, name: floorName(i) }); setFloors(next); setActive(active - 1); const below = next[active - 1]; if (below) history.reset(below.layout); setSelected(null); };
@@ -90,7 +131,8 @@ function Editor() {
       if (!p) { setLoadError("Project not found"); return; }
       const value = { walls: p.walls ?? [], doors: p.doors ?? [], windows: p.windows ?? [], furniture: p.furniture ?? [] };
       const fl: Floor[] = [{ id: "ground", name: floorName(0), layout: value }, ...(p.floors ?? [])];
-      setName(p.name); setFloors(fl); setActive(0); history.reset(value); setSaved(JSON.stringify({ name: p.name, floors: fl })); setLoaded(true);
+      const st = normalizeSettings(p.settings);
+      setName(p.name); setFloors(fl); setActive(0); history.reset(value); setSettings(st); setShareToken(p.share_token ?? null); setSaved(JSON.stringify({ name: p.name, floors: fl, settings: st })); setLoaded(true);
     }).catch(() => { if (active) setLoadError("Could not load this project"); });
     return () => { active = false; };
   }, [userId, projectId, retry, history.reset]);
@@ -103,9 +145,9 @@ function Editor() {
     try {
       const [ground, ...upper] = snapshot.floors;
       if (!ground) throw new Error("No floor to save");
-      await saveProject(projectId, cleanName, ground.layout, upper);
+      await saveProject(projectId, cleanName, ground.layout, upper, snapshot.settings);
       if (latest.current.name === snapshot.name) setName(cleanName);
-      setSaved(JSON.stringify({ name: cleanName, floors: snapshot.floors })); toast.success("Project saved");
+      setSaved(JSON.stringify({ name: cleanName, floors: snapshot.floors, settings: snapshot.settings })); toast.success("Project saved");
     } catch { toast.error("Could not save. Your changes are still here; please try again."); }
     finally { setSaving(false); }
   }, [projectId, saving]);
@@ -165,7 +207,7 @@ function Editor() {
       };
       const floor = allFloors[active];
       if (!floor) return;
-      const { svg, width, height } = blueprintSvg(layout, { title: name || "Untitled Project", floor: floor.name, date: new Date().toLocaleDateString() }, { paper: col("--blueprint-paper"), ink: col("--blueprint-ink"), faint: col("--blueprint-faint") });
+      const { svg, width, height } = blueprintSvg(layout, { title: name || "Untitled Project", floor: floor.name, date: new Date().toLocaleDateString(), units, north: settings.north, brand: { name: profile?.business_name, registration: profile?.registration_no, phone: profile?.phone, logo: profile?.logo } }, { paper: col("--blueprint-paper"), ink: col("--blueprint-ink"), faint: col("--blueprint-faint") });
       const file = `${(name || "blueprint").replace(/[^\w-]+/g, "-")}-${floor.name.replace(/\s+/g, "-").toLowerCase()}`;
       url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
       const download = (href: string, ext: string) => { const a = document.createElement("a"); a.download = `${file}.${ext}`; a.href = href; a.click(); };
@@ -206,56 +248,91 @@ function Editor() {
       <span className="text-xs text-muted-foreground">{saving ? <span className="flex items-center gap-1"><HouseLoader label="Saving project" />Saving…</span> : dirty ? "Unsaved" : <span className="flex items-center gap-1"><Check className="size-3 text-success" />Saved</span>}</span>
       <div className="ml-auto flex gap-1" inert={scanning}>
         <ThemeToggle />
+        <Button variant="ghost" size="sm" aria-label={`Workspace: ${simple ? "Simple" : "Professional"}. Switch`} title={`Switch to the ${simple ? "Professional" : "Simple"} workspace`} onClick={switchWorkspace}>{MODES.find(m => m.id === (simple ? "client" : "pro"))?.short}</Button>
         <Button variant="ghost" size="icon" title="Undo (Ctrl/⌘ Z)" aria-label="Undo" disabled={!history.canUndo} onClick={back}><Undo2 /></Button>
         <Button variant="ghost" size="icon" title="Redo (Ctrl/⌘ Shift Z)" aria-label="Redo" disabled={!history.canRedo} onClick={forward}><Redo2 /></Button>
         <Button variant="outline" onClick={save} disabled={saving} aria-label="Save layout">{saving ? <HouseLoader label="Saving" /> : <Save />}<span className="hidden sm:inline">Save</span></Button>
-        <Button onClick={() => setAudit(runAudit(layout))}><ClipboardCheck />Audit</Button>
+        <Button variant="outline" onClick={() => setShareOpen(true)} aria-label="Share"><Share2 /><span className="hidden sm:inline">Share</span></Button>
+        <Button onClick={() => setAudit(runAudit(layout, settings.north))}><ClipboardCheck />Audit</Button>
       </div>
     </header>
     <div className="studio-header flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-      <div className="flex flex-wrap gap-1"><Button size="sm" variant={mode === "2d" ? "secondary" : "ghost"} aria-pressed={mode === "2d"} onClick={() => setMode("2d")}><PencilRuler />2D Blueprint</Button><Button size="sm" variant={mode === "3d" ? "secondary" : "ghost"} aria-pressed={mode === "3d"} onClick={() => setMode("3d")}><Box />3D Perspective</Button><Button size="sm" variant={mode === "split" ? "secondary" : "ghost"} aria-pressed={mode === "split"} onClick={() => setMode("split")}><Columns2 />Split view</Button></div>
-      <div className="flex items-center gap-1">{mode !== "3d" && <><Button size="icon" variant="ghost" title="Grid snapping" aria-label="Grid snapping" aria-pressed={snapEnabled} className={snapEnabled ? "text-primary" : "text-muted-foreground"} onClick={() => setSnapEnabled(s => !s)}><Magnet /></Button><Button size="icon" variant="ghost" aria-label="Zoom out" disabled={zoom <= 0.5} onClick={() => setZoom(z => Math.max(0.5, z - 0.25))}><Minus /></Button><span className="w-12 text-center font-mono text-xs">{Math.round(zoom * 100)}%</span><Button size="icon" variant="ghost" aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom(z => Math.min(3, z + 0.25))}><Plus /></Button><Button size="icon" variant="ghost" aria-label="Reset view" title="Reset view" onClick={() => { setZoom(1); setViewRevision(v => v + 1); }}><Scan /></Button><Button size="icon" variant="ghost" aria-label="Export PNG" title="Export PNG" onClick={exportImage}><Download /></Button></>}</div>
+      <div className="flex flex-wrap gap-1">{([["2d", "2D Blueprint", PencilRuler], ["3d", "3D Perspective", Box], ["split", "Split view", Columns2]] as const).map(([id, text, Icon]) => <Button key={id} size="sm" variant="ghost" className="relative isolate hover:bg-transparent" aria-pressed={mode === id} onClick={() => setMode(id)}>{mode === id && <Pill group="mode" />}<Icon />{text}</Button>)}</div>
+      <div className="flex items-center gap-1"><div role="group" aria-label="Units" className="mr-1 flex rounded-md border border-border p-0.5">{([["m", "Metres"], ["ft", "Feet & inches"]] as [Units, string][]).map(([u, title]) => <button key={u} type="button" title={title} aria-label={title} aria-pressed={units === u} onClick={() => patchSettings({ units: u })} className={`press relative isolate rounded-[5px] px-2.5 py-1 font-mono text-xs ${units === u ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>{units === u && <Pill group="units" className="rounded-[5px] bg-secondary" />}{u === "m" ? "m" : "ft·in"}</button>)}</div>{mode !== "3d" && <>{!simple && <Button size="icon" variant="ghost" title="Grid snapping" aria-label="Grid snapping" aria-pressed={snapEnabled} className={snapEnabled ? "text-primary" : "text-muted-foreground"} onClick={() => setSnapEnabled(s => !s)}><Magnet /></Button>}<Button size="icon" variant="ghost" aria-label="Zoom out" disabled={zoom <= 0.5} onClick={() => setZoom(z => Math.max(0.5, z - 0.25))}><Minus /></Button><span className="w-12 text-center font-mono text-xs">{Math.round(zoom * 100)}%</span><Button size="icon" variant="ghost" aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom(z => Math.min(3, z + 0.25))}><Plus /></Button><Button size="icon" variant="ghost" aria-label="Reset view" title="Reset view" onClick={() => { setZoom(1); setViewRevision(v => v + 1); }}><Scan /></Button><Button size="icon" variant="ghost" aria-label="Export PNG" title="Export PNG" onClick={exportImage}><Download /></Button></>}</div>
     </div>
     <div className="studio-header flex flex-wrap items-center gap-1 px-4 py-2" aria-label="Floors">
       <Layers className="mr-1 size-4 text-muted-foreground" />
-      {allFloors.map((f, i) => <Button key={f.id} size="sm" disabled={scanning} variant={i === active ? "secondary" : "ghost"} aria-pressed={i === active} onClick={() => switchFloor(i)}>{f.name}</Button>)}
+      {allFloors.map((f, i) => <Button key={f.id} size="sm" disabled={scanning} variant="ghost" className="relative isolate hover:bg-transparent" aria-pressed={i === active} onClick={() => switchFloor(i)}>{i === active && <Pill group="floor" />}{f.name}</Button>)}
       <Button size="sm" variant="outline" disabled={scanning} onClick={addFloor}><Plus />Add floor</Button>
-      {active > 0 && <><Button size="sm" variant="ghost" aria-pressed={ghostOn} className={ghostOn ? "text-primary" : "text-muted-foreground"} onClick={() => setGhostOn(g => !g)}>Show floor below</Button><Button size="sm" variant="ghost" className="text-destructive" disabled={scanning} onClick={removeFloor}><Trash2 />Delete floor</Button></>}
+      {active > 0 && <>{!simple && <Button size="sm" variant="ghost" aria-pressed={ghostOn} className={ghostOn ? "text-primary" : "text-muted-foreground"} onClick={() => setGhostOn(g => !g)}>Show floor below</Button>}<Button size="sm" variant="ghost" className="text-destructive" disabled={scanning} onClick={removeFloor}><Trash2 />Delete floor</Button></>}
       <div className="ml-auto flex flex-wrap gap-1">
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Blueprint image" onChange={e => onUpload(e.target.files?.[0])} />
         <Button size="sm" variant="outline" disabled={scanning} onClick={() => fileRef.current?.click()}>{scanning ? <HouseLoader label="Reading blueprint" /> : <Upload />}{scanning ? "Reading plan…" : "Upload blueprint"}</Button>
-        <Button size="sm" variant="outline" disabled={!!exporting || scanning} onClick={() => exportBlueprint("svg")}>{exporting === "svg" ? <HouseLoader label="Exporting blueprint" /> : <FileDown />}Blueprint SVG</Button>
+        {!simple && <Button size="sm" variant="outline" disabled={!!exporting || scanning} onClick={() => exportBlueprint("svg")}>{exporting === "svg" ? <HouseLoader label="Exporting blueprint" /> : <FileDown />}Blueprint SVG</Button>}
         <Button size="sm" variant="outline" disabled={!!exporting || scanning} onClick={() => exportBlueprint("png")}>{exporting === "png" ? <HouseLoader label="Exporting blueprint" /> : <FileDown />}Blueprint PNG</Button>
       </div>
     </div>
     <div className="relative" aria-busy={scanning}><main className="editor-grid" inert={scanning}>
       <nav className="editor-tools gap-1 p-1.5" aria-label="Drawing tools">
-        {TOOLS.map(t => <Button key={t.id} variant={tool === t.id ? "secondary" : "ghost"} disabled={mode === "3d"} aria-label={t.label} aria-pressed={tool === t.id} title={t.label} className="h-14 w-12 shrink-0 flex-col gap-1 px-0 text-[10px]" onClick={() => { setTool(t.id); setSelected(null); }}><t.icon />{t.label}</Button>)}
+        {TOOLS.map(t => <Button key={t.id} variant="ghost" disabled={mode === "3d"} aria-label={t.label} aria-pressed={tool === t.id} title={t.label} className="relative isolate h-14 w-12 shrink-0 flex-col gap-1 px-0 text-[10px] hover:bg-transparent" onClick={() => { setTool(t.id); setSelected(null); }}>{tool === t.id && <Pill group="tool" />}<t.icon />{t.label}</Button>)}
         <Button variant="ghost" title="Load sample room" aria-label="Preset" className="h-14 w-12 shrink-0 flex-col gap-1 px-0 text-[10px]" onClick={() => { if (!layout.walls.length || confirm("Replace this layout with the sample room? You can undo this.")) { update(presetLayout()); setSelected(null); } }}><Wand2 />Preset</Button>
         <Button variant="ghost" title="Clear layout" aria-label="Clear" className="h-14 w-12 shrink-0 flex-col gap-1 px-0 text-[10px] text-destructive" onClick={() => { if (confirm("Clear this layout? You can undo this.")) { update(emptyLayout()); setSelected(null); } }}><Eraser />Clear</Button>
       </nav>
       <section className={`editor-stage relative min-w-0 ${mode === "split" ? "editor-split" : ""}`}>
-        {mode !== "3d" && <div className="min-w-0 p-2 sm:p-6"><BlueprintCanvas key={viewRevision} layout={layout} onChange={update} tool={tool} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} snapEnabled={snapEnabled} onNotice={toast.error} ghost={active > 0 && ghostOn ? allFloors[active - 1]?.layout : undefined} /><div className="mt-3 flex justify-between border-t border-border pt-3 font-mono text-[10px] text-muted-foreground"><span>PLAN / {String(active).padStart(2, "0")} · {allFloors[active]?.name}</span><span>1 GRID = 1 m</span><span>N ↑</span></div></div>} {mode !== "2d" && <div className="relative min-w-0"><Scene3D layout={layout} stack={stack} preset={preset} floorPreset={floorPreset} autoRotate={autoRotate} className={mode === "split" ? "split-scene w-full" : "h-[70dvh] min-h-[380px] w-full"} />{allFloors.length > 1 && <Button className="absolute bottom-4 left-4" variant={showAll ? "default" : "outline"} onClick={() => setShowAll(v => !v)} aria-pressed={showAll}>{showAll ? "All floors" : "This floor only"}</Button>}<Button className="absolute bottom-4 right-4" variant="outline" onClick={() => setAutoRotate(a => !a)} aria-label={autoRotate ? "Pause orbit" : "Start orbit"}>{autoRotate ? <Pause /> : <Play />}{autoRotate ? "Pause" : "Orbit"}</Button></div>}
+        {mode !== "3d" && <div className="min-w-0 p-2 sm:p-6"><div className="relative"><BlueprintCanvas units={units} key={viewRevision} layout={layout} onChange={update} tool={tool} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} snapEnabled={snapEnabled} onNotice={toast.error} ghost={active > 0 && ghostOn ? allFloors[active - 1]?.layout : undefined} /><Compass angle={settings.north} onChange={north => patchSettings({ north })} className="absolute right-2 top-2" /></div><div className="mt-3 flex justify-between border-t border-border pt-3 font-mono text-[10px] text-muted-foreground"><span>PLAN / {String(active).padStart(2, "0")} · {allFloors[active]?.name}</span><span>1 GRID = {formatLength(GRID_SIZE, units, 0)}</span><span>N {Math.round(settings.north)}°</span></div></div>} {mode !== "2d" && <motion.div initial={{ opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={SOFT_SPRING} className="relative min-w-0"><Scene3D layout={layout} stack={stack} preset={preset} floorPreset={floorPreset} autoRotate={autoRotate} north={settings.north} sun={sun} className={mode === "split" ? "split-scene w-full" : "h-[70dvh] min-h-[380px] w-full"} />{allFloors.length > 1 && <Button className="absolute bottom-4 left-4" variant={showAll ? "default" : "outline"} onClick={() => setShowAll(v => !v)} aria-pressed={showAll}>{showAll ? "All floors" : "This floor only"}</Button>}<Button className="absolute bottom-4 right-4" variant="outline" onClick={() => setAutoRotate(a => !a)} aria-label={autoRotate ? "Pause orbit" : "Start orbit"}>{autoRotate ? <Pause /> : <Play />}{autoRotate ? "Pause" : "Orbit"}</Button></motion.div>}
       </section>
       <aside className="studio-panel space-y-5 p-5">
+        <AnimatePresence mode="wait" initial={false}><motion.div key={`${selected ?? "overview"}-${mode === "3d" ? "3d" : "plan"}`} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10, transition: { duration: 0.12 } }} transition={SPRING} className="space-y-5">
         <div className="flex items-center justify-between"><h2 className="text-lg capitalize">{selectedLabel}</h2><span className="font-mono text-[10px] text-muted-foreground">{selected ? "PROPERTIES" : "OVERVIEW"}</span></div>
+        {mode !== "2d" && <div className="space-y-3 border-b border-border pb-5">
+          <label className="flex items-center justify-between gap-3 text-sm"><span className="flex items-center gap-2"><Sun className="size-4 text-primary" />Sun study</span><Switch checked={sunOn} onCheckedChange={setSunOn} aria-label="Sun study" /></label>
+          {sunOn && sun && <>
+            <div className="space-y-2 text-xs text-muted-foreground"><div className="flex justify-between"><span>Time of day</span><span className="font-mono text-foreground">{String(Math.floor(hour)).padStart(2, "0")}:{hour % 1 ? "30" : "00"}</span></div><Slider aria-label="Time of day" min={5} max={19} step={0.5} value={[hour]} onValueChange={v => setHour(v[0] ?? hour)} /></div>
+            <label className="block space-y-1.5 text-xs text-muted-foreground"><span>Month</span><select aria-label="Month" className="studio-select" value={month} onChange={e => setMonth(Number(e.target.value))}>{MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}</select></label>
+            <label className="block space-y-1.5 text-xs text-muted-foreground"><span>City</span><select aria-label="City" className="studio-select" value={CITIES.some(c => c.name === settings.city) ? settings.city : ""} onChange={e => { const c = CITIES.find(c => c.name === e.target.value); if (c) patchSettings({ city: c.name, latitude: c.latitude }); else patchSettings({ city: "" }); }}>{CITIES.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}<option value="">Other (enter latitude)</option></select></label>
+            {!CITIES.some(c => c.name === settings.city) && <NumberField label="Latitude (°)" value={settings.latitude} min={-66} max={66} step={0.5} onChange={latitude => patchSettings({ latitude })} />}
+            <p className="font-mono text-[10px] leading-relaxed text-muted-foreground">{sun.elevation > 0 ? `SUN IN THE ${directionName(sun.azimuth).toUpperCase()} · ${Math.round(sun.elevation)}° HIGH` : "SUN BELOW THE HORIZON"}</p>
+          </>}
+        </div>}
         {mode !== "2d" && <div className="space-y-2"><h3 className="text-xs text-muted-foreground">Wall finish</h3>{(Object.keys(MATERIAL_PRESETS) as MaterialPreset[]).map(k => <Button key={k} variant={preset === k ? "secondary" : "outline"} className="w-full justify-start" onClick={() => setPreset(k)}>{MATERIAL_PRESETS[k].label}</Button>)}<h3 className="pt-3 text-xs text-muted-foreground">Floor finish</h3>{(Object.keys(FLOOR_PRESETS) as FloorPreset[]).map(k => <Button key={k} variant={floorPreset === k ? "secondary" : "outline"} className="w-full justify-start" onClick={() => setFloorPreset(k)}>{FLOOR_PRESETS[k].label}</Button>)}</div>} {mode !== "3d" && <>
           {selWall && <>
-            <NumberField label="Length (m)" value={Math.hypot(selWall.x2-selWall.x1,selWall.y2-selWall.y1)/GRID_SIZE} min={0.25} max={36} onChange={v => { const a = Math.atan2(selWall.y2-selWall.y1,selWall.x2-selWall.x1); update(editWall(layout, selWall.id, { x2: selWall.x1+Math.cos(a)*v*GRID_SIZE, y2: selWall.y1+Math.sin(a)*v*GRID_SIZE })); }} />
-            <NumberField label="Thickness (m)" value={selWall.thickness/GRID_SIZE} min={0.1} max={1} onChange={v => update(editWall(layout,selWall.id,{thickness:v*GRID_SIZE}))} />
-            <NumberField label="Height (m)" value={(selWall.height ?? 56)/GRID_SIZE} min={2.3} max={6} onChange={v => update(editWall(layout,selWall.id,{height:v*GRID_SIZE}))} />
+            <LengthField units={units} label={isCurved(selWall) ? "Span" : "Length"} value={Math.hypot(selWall.x2-selWall.x1,selWall.y2-selWall.y1)/GRID_SIZE} min={0.25} max={36} onChange={v => { const a = Math.atan2(selWall.y2-selWall.y1,selWall.x2-selWall.x1); update(editWall(layout, selWall.id, { x2: selWall.x1+Math.cos(a)*v*GRID_SIZE, y2: selWall.y1+Math.sin(a)*v*GRID_SIZE })); }} />
+            <LengthField units={units} label="Curve" value={(selWall.curve ?? 0)/GRID_SIZE} min={-Math.hypot(selWall.x2-selWall.x1,selWall.y2-selWall.y1)/GRID_SIZE/2} max={Math.hypot(selWall.x2-selWall.x1,selWall.y2-selWall.y1)/GRID_SIZE/2} onChange={v => { const next = editWall(layout, selWall.id, { curve: Math.abs(v) < 0.02 ? undefined : v*GRID_SIZE }); if (next === layout && v) toast.error("Remove this wall's doors and windows before curving it."); else update(next); }} />
+            {isCurved(selWall) && <p className="font-mono text-[10px] text-muted-foreground">ALONG THE CURVE {formatLength(wallLength(selWall), units)}</p>}
+            {!simple && <><LengthField units={units} label="Thickness" value={selWall.thickness/GRID_SIZE} min={0.1} max={1} onChange={v => update(editWall(layout,selWall.id,{thickness:v*GRID_SIZE}))} />
+            <LengthField units={units} label="Height" value={(selWall.height ?? 56)/GRID_SIZE} min={2.3} max={6} onChange={v => update(editWall(layout,selWall.id,{height:v*GRID_SIZE}))} /></>}
           </>}
-          {selOpening && <NumberField label="Width (m)" value={selOpening.width/GRID_SIZE} min={0.5} max={6} onChange={v => resizeOpening(v*GRID_SIZE)} />}
-          {selWindow && <><NumberField label="Window height (m)" value={(selWindow.height ?? 26)/GRID_SIZE} min={0.2} max={2} onChange={v => update({ ...layout, windows: layout.windows.map(w => w.id === selected ? { ...w, height: v*GRID_SIZE } : w) })} /><NumberField label="Sill height (m)" value={(selWindow.sillHeight ?? 18)/GRID_SIZE} min={0.1} max={1.5} onChange={v => update({ ...layout, windows: layout.windows.map(w => w.id === selected ? { ...w, sillHeight: v*GRID_SIZE } : w) })} /></>}
+          {selOpening && <LengthField units={units} label="Width" value={selOpening.width/GRID_SIZE} min={0.5} max={6} onChange={v => resizeOpening(v*GRID_SIZE)} />}
+          {selWindow && !simple && <><LengthField units={units} label="Window height" value={(selWindow.height ?? 26)/GRID_SIZE} min={0.2} max={2} onChange={v => update({ ...layout, windows: layout.windows.map(w => w.id === selected ? { ...w, height: v*GRID_SIZE } : w) })} /><LengthField units={units} label="Sill height" value={(selWindow.sillHeight ?? 18)/GRID_SIZE} min={0.1} max={1.5} onChange={v => update({ ...layout, windows: layout.windows.map(w => w.id === selected ? { ...w, sillHeight: v*GRID_SIZE } : w) })} /></>}
           {selDoor && <Button variant="outline" className="w-full" onClick={() => update({ ...layout, doors: layout.doors.map(d => d.id === selected ? { ...d, swing: d.swing === "right" ? "left" : "right" } : d) })}><RotateCw />Flip swing</Button>}
           {selFurn && <><NumberField label="Rotation (°)" value={selFurn.rotation} min={0} max={360} step={15} onChange={v => update({ ...layout, furniture: layout.furniture.map(f => f.id === selected ? { ...f, rotation: v } : f) })} /><NumberField label="Scale" value={selFurn.scale} min={0.5} max={4} onChange={v => update({ ...layout, furniture: layout.furniture.map(f => f.id === selected ? { ...f, scale: v } : f) })} /></>}
           {selected && <Button variant="outline" className="w-full text-destructive" onClick={deleteSelected}><Trash2 />Delete {selectedLabel}</Button>}
         </>}
+        </motion.div></AnimatePresence>
+        {!selected && <NumberField label="North direction (°)" value={settings.north} min={0} max={359} step={5} onChange={north => patchSettings({ north })} />}
         <dl className="space-y-3 border-t border-border pt-5 text-sm">{[["Walls",layout.walls.length],["Doors",layout.doors.length],["Windows",layout.windows.length],["Furniture",layout.furniture.length]].map(([label,count]) => <div key={label} className="flex justify-between"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono">{count}</dd></div>)}</dl>
       </aside>
     </main>{scanning && <div className="absolute inset-0 z-10 flex items-start justify-center bg-background/90 pt-20"><LoadingStatus label="Reading blueprint" /></div>}</div>
     <AuditDrawer result={audit} onClose={() => setAudit(null)} />
+    <Dialog open={shareOpen} onOpenChange={setShareOpen}><DialogContent className="sm:max-w-md">
+      <DialogHeader><DialogTitle className="font-display text-3xl font-medium">Share with a client</DialogTitle><DialogDescription>Anyone with the link can look around this plan in 2D and 3D on their phone or computer. They cannot change it and need no account.</DialogDescription></DialogHeader>
+      {shareToken ? <div className="space-y-4">
+        <div className="flex gap-2"><Input readOnly aria-label="Share link" value={shareUrl} className="font-mono text-xs" onFocus={e => e.currentTarget.select()} /><Button aria-label="Copy link" onClick={async () => { try { await navigator.clipboard.writeText(shareUrl); toast.success("Link copied"); } catch { toast.error("Could not copy — select the link and copy it."); } }}><Copy />Copy</Button></div>
+        <p className="text-xs text-muted-foreground">{dirty ? "You have unsaved changes — people see the last saved version." : "People see the last saved version, with your business name if you added one to your profile."}</p>
+        <Button variant="ghost" className="text-destructive" disabled={sharing} onClick={() => share(false)}>{sharing && <HouseLoader label="Updating sharing" />}Stop sharing</Button>
+      </div> : <Button disabled={sharing} onClick={() => share(true)}>{sharing ? <HouseLoader label="Creating link" /> : <Share2 />}Create view-only link</Button>}
+    </DialogContent></Dialog>
   </div>;
+}
+
+/** A length the person can type in the project's units; `value` and `onChange` are always metres. */
+function LengthField({ label, value, min, max, units, onChange }: { label: string; value: number; min: number; max: number; units: Units; onChange: (metres: number) => void }) {
+  const shown = units === "m" ? value.toFixed(2) : formatMetres(value, "ft");
+  const [draft, setDraft] = useState(shown);
+  useEffect(() => setDraft(shown), [shown]);
+  const name = `${label} (${units === "m" ? "m" : "ft-in"})`;
+  const apply = () => { const n = parseLength(draft, units); if (n === null) setDraft(shown); else { onChange(Math.max(min, Math.min(max, n))); setDraft(shown); } };
+  return <label className="block space-y-2 text-xs text-muted-foreground"><span>{name}</span><Input aria-label={name} className="font-mono text-foreground" inputMode={units === "m" ? "decimal" : "text"} value={draft} onChange={e => setDraft(e.target.value)} onBlur={apply} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>;
 }
 
 function NumberField({ label, value, min, max, step = 0.1, onChange }: { label: string; value: number; min: number; max: number; step?: number; onChange: (value: number) => void }) {

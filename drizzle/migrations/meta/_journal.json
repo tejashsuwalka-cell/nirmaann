@@ -15,6 +15,13 @@
       "when": 1794916867545,
       "tag": "0001_add_project_floors",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796978250830,
+      "tag": "0002_profiles_project_settings_sharing",
+      "breakpoints": true
     }
   ]
 }
