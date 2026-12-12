@@ -51,7 +51,7 @@ export function ProfileDialog({ userId, profile, open, onOpenChange }: Props) {
             {field("city", "City", "e.g. Kota", 60)}
             <div className="sm:col-span-2">{field("registration_no", "Registration number (if you have one)", "Leave blank if not applicable", 40)}</div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-muted">{form.logo ? <img src={form.logo} alt="Your logo" className="size-full object-contain" /> : <ImagePlus className="size-5 text-muted-foreground" />}</div>
             <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Logo picture" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; try { set({ logo: await fileToLogo(f) }); } catch (err) { toast.error(err instanceof Error ? err.message : "Could not use this picture."); } }} />
             <Button type="button" variant="outline" size="sm" onClick={() => file.current?.click()}>{form.logo ? "Change logo" : "Add logo or visiting card"}</Button>

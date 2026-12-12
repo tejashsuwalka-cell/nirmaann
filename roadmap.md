@@ -6,6 +6,7 @@
 - [x] Run rule tests and desktop/mobile workflow checks.
 
 # Current refinements
+- [x] Compact and align dashboard controls; check phone/desktop actions and profile panel.
 - [x] Enable Lovable authentication and verify initiation.
 - [x] Add Google sign-in and remove the Lovable button from both account pages.
 - [x] Remove the version suffix from all NIRMAAN branding.

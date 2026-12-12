@@ -67,13 +67,13 @@ function Dashboard() {
   return (
     <div className="min-h-screen bg-canvas">
       <header className="studio-header px-4">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-1 py-4">
-          <Logo />
-          <div className="flex items-center gap-3">
-            <ThemeToggle />
-            <Button variant="outline" onClick={() => setProfileOpen(true)} aria-label="Profile"><UserRound /><span className="hidden sm:inline">{profile.data?.business_name || "Profile"}</span><span className="rounded-full bg-secondary px-2 py-0.5 font-mono text-[10px] text-secondary-foreground">{MODES.find(m => m.id === (profile.data?.workspace_mode ?? "pro"))?.short}</span></Button>
+        <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-4 sm:flex sm:justify-between sm:gap-4 sm:px-1">
+          <div className="min-w-0"><Logo /></div>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <ThemeToggle className="size-8 shrink-0 sm:size-9" />
+            <Button variant="outline" size="sm" className="shrink-0 gap-1 px-1.5 sm:gap-2 sm:px-3" onClick={() => setProfileOpen(true)} aria-label="Profile"><UserRound /><span className="hidden max-w-32 truncate sm:inline">{profile.data?.business_name || "Profile"}</span><span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[9px] leading-none text-secondary-foreground sm:text-[10px]">{MODES.find(m => m.id === (profile.data?.workspace_mode ?? "pro"))?.short}</span></Button>
             <span className="hidden text-sm text-muted-foreground lg:inline">Logged in as <b className="text-foreground">{displayName(user)}</b></span>
-            <Button variant="ghost" disabled={signingOut} onClick={async () => { setSigningOut(true); try { await signOut(); nav({ to: "/" }); } catch { setSigningOut(false); toast.error("Could not sign out. Please try again."); } }}>{signingOut ? <HouseLoader label="Signing out" /> : <LogOut />} Sign Out</Button>
+            <Button variant="ghost" size="sm" className="shrink-0 gap-1 px-1.5 sm:gap-2 sm:px-3" disabled={signingOut} onClick={async () => { setSigningOut(true); try { await signOut(); nav({ to: "/" }); } catch { setSigningOut(false); toast.error("Could not sign out. Please try again."); } }}>{signingOut ? <HouseLoader label="Signing out" /> : <LogOut />} Sign Out</Button>
           </div>
         </div>
       </header>
@@ -83,9 +83,9 @@ function Dashboard() {
             <h1 className="font-display text-5xl text-foreground">Your Projects</h1>
             <p className="mt-2 font-mono text-xs text-muted-foreground">STUDIO / PROJECT ARCHIVE</p>
           </div>
-          <form onSubmit={(e) => { e.preventDefault(); create.mutate(title.trim()); }} className="flex w-full flex-wrap gap-2 sm:w-auto">
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="New project title" placeholder="Project name" className="h-10 min-w-0 flex-1 bg-popover sm:w-56" />
-            <Button type="submit" variant="hero" className="h-10" disabled={create.isPending}>{create.isPending ? <HouseLoader label="Creating project" /> : <Plus />} Create Project</Button>
+          <form onSubmit={(e) => { e.preventDefault(); create.mutate(title.trim()); }} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:w-auto">
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="New project title" placeholder="Project name" className="h-10 min-w-0 bg-popover sm:w-56" />
+            <Button type="submit" variant="hero" className="h-10 gap-1.5 px-3 text-xs sm:gap-2 sm:px-4 sm:text-sm" disabled={create.isPending}>{create.isPending ? <HouseLoader label="Creating project" /> : <Plus />} Create Project</Button>
           </form>
         </Reveal>
 
@@ -110,7 +110,7 @@ function Dashboard() {
                     <h3 className="truncate text-lg font-bold text-foreground">{p.name}</h3>
                     <span className="mt-1 inline-block rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-secondary-foreground">{p.type}</span>
                   </div>
-                  <Button variant="ghost" size="icon" aria-label={`Delete ${p.name}`} disabled={remove.isPending} className="text-muted-foreground hover:text-destructive"
+                  <Button variant="ghost" size="icon" aria-label={`Delete ${p.name}`} disabled={remove.isPending} className="shrink-0 text-muted-foreground hover:text-destructive"
                     onClick={() => { if (confirm(`Delete "${p.name}"? This cannot be undone.`)) remove.mutate(p.id); }}>{remove.isPending && remove.variables === p.id ? <HouseLoader label="Deleting project" /> : <Trash2 />}</Button>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-1.5 px-5 text-xs font-semibold text-muted-foreground">
@@ -119,9 +119,9 @@ function Dashboard() {
                   <span className="flex items-center gap-1 rounded-lg bg-muted px-2 py-1"><LayoutGrid className="h-3.5 w-3.5" />{p.windows.length} Windows</span>
                   <span className="flex items-center gap-1 rounded-lg bg-muted px-2 py-1"><Sofa className="h-3.5 w-3.5" />{p.furniture.length} Decor</span>
                 </div>
-                <div className="mt-auto flex items-center justify-between p-5">
-                  <span className="text-xs text-muted-foreground">Updated {new Date(p.updated_at).toLocaleDateString()}</span>
-                  <Button variant="hero" size="sm" asChild><Link to="/editor/$projectId" params={{ projectId: p.id }}>Open Editor <ArrowRight /></Link></Button>
+                <div className="mt-auto flex items-center justify-between gap-2 p-5">
+                  <span className="min-w-0 text-xs text-muted-foreground">Updated {new Date(p.updated_at).toLocaleDateString()}</span>
+                  <Button variant="hero" size="sm" className="shrink-0" asChild><Link to="/editor/$projectId" params={{ projectId: p.id }}>Open Editor <ArrowRight /></Link></Button>
                 </div>
               </motion.article>
             ))}</AnimatePresence>
