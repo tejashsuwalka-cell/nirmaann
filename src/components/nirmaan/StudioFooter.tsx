@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, ArrowUpRight, Mail, Phone, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { NirmaanSymbol } from "./Logo";
 
 export function StudioFooter() {
   const band = useRef<HTMLDivElement>(null);
@@ -26,6 +27,7 @@ export function StudioFooter() {
       <p className="sr-only">NIRMAAN — Architecture begins with an idea.</p>
       <div className="studio-loop-track flex w-max" aria-hidden="true">
         {[0, 1].map((copy) => <div key={copy} className="studio-loop-copy flex shrink-0 items-center gap-8 px-4 py-8 sm:gap-12 sm:px-6 sm:py-10">
+          <NirmaanSymbol className="h-16 w-12 text-foreground sm:h-24 sm:w-20" />
           <span className="font-display text-7xl leading-none sm:text-9xl">NIRMAAN</span>
           <ArrowUpRight className="size-12 shrink-0 text-primary sm:size-20" />
           <span className="font-display text-7xl leading-none text-muted-foreground sm:text-9xl">SPACE TO CREATE</span>
