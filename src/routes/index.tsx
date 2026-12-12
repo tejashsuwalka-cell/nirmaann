@@ -46,7 +46,16 @@ function Index() {
     return () => { observer.disconnect(); document.removeEventListener("visibilitychange", visibility); };
   }, []);
   return <div id="page-top" className="front-page bg-background">
-    <header className="studio-header flex items-center justify-between gap-3 px-5 py-4 sm:px-10"><Logo /><nav className="flex items-center gap-2"><ThemeToggle />{user ? <Button asChild><Link to="/dashboard">Your projects <ArrowUpRight /></Link></Button> : <><Button variant="ghost" asChild><Link to="/login">Sign in</Link></Button><Button asChild><Link to="/register">Open studio <ArrowUpRight /></Link></Button></>}</nav></header>
+    <header className="studio-header grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 px-5 py-4 sm:flex sm:justify-between sm:px-10">
+      <div className="min-w-0"><Logo /></div>
+      <nav aria-label="Main navigation" className="col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex sm:shrink-0">
+        <ThemeToggle className="col-start-2 row-start-1 justify-self-end" />
+        {user ? <Button asChild className="col-start-1 row-start-1 justify-self-start"><Link to="/dashboard">Your projects <ArrowUpRight /></Link></Button> : <>
+          <Button variant="ghost" asChild className="col-start-1 row-start-1 justify-self-start"><Link to="/login">Sign in</Link></Button>
+          <Button asChild className="col-span-2 row-start-2 sm:w-auto"><Link to="/register">Open studio <ArrowUpRight /></Link></Button>
+        </>}
+      </nav>
+    </header>
     <main>
       <section className="courtyard-hero relative overflow-hidden">
         <picture><source media="(max-width: 767px)" srcSet={courtyardMobile} /><img ref={imageRef} src={courtyard} alt="A contemporary courtyard residence with sculptural concrete planes and floor-to-ceiling glass" width={1920} height={1088} fetchPriority="high" className="hero-image absolute inset-0 h-full w-full object-cover" /></picture>
