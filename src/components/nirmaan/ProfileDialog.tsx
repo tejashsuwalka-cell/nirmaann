@@ -33,7 +33,7 @@ export function ProfileDialog({ userId, profile, open, onOpenChange }: Props) {
     <div className="space-y-1.5"><Label htmlFor={`profile-${key}`}>{label}</Label><Input id={`profile-${key}`} value={form[key]} maxLength={max} placeholder={placeholder} onChange={e => set({ [key]: e.target.value })} /></div>
   );
   return (
-    <Dialog open={open} onOpenChange={next => { if (next) onOpenChange(true); else if (welcome && !save.isPending) save.mutate(form); else onOpenChange(false); }}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-display text-3xl font-medium">{welcome ? "How will you use NIRMAAN?" : "Your profile"}</DialogTitle>

@@ -23,14 +23,14 @@ export function ErrorBanner({ msg }: { msg: string | null }) {
   return <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive">{msg}</div>;
 }
 
-export function GoogleSignIn() {
+export function GoogleSignIn({ remember = true }: { remember?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const signIn = async () => {
     setBusy(true);
     setError(null);
     try {
-      localStorage.setItem(REMEMBER_KEY, "1");
+      localStorage.setItem(REMEMBER_KEY, remember ? "1" : "0");
       sessionStorage.setItem(ALIVE_KEY, "1");
       const result = await lovable.auth.signInWithOAuth("google", {
         redirect_uri: `${window.location.origin}/login`,

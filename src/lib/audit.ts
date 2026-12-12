@@ -10,6 +10,36 @@ export const VASTU_TIPS = [
   "Plan tip: keep at least 0.9m clear walking paths between furniture.",
 ];
 
+/** An enclosure needs a connected, non-zero-area cycle, not just a wall count. */
+export function hasEnclosure(walls: Layout["walls"]): boolean {
+  const points = new Map<string, { x: number; y: number }>();
+  const edges = new Map<string, Set<string>>();
+  const key = (x: number, y: number) => `${Math.round(x)},${Math.round(y)}`;
+  for (const w of walls) {
+    const a = key(w.x1, w.y1), b = key(w.x2, w.y2);
+    if (a === b) continue;
+    points.set(a, { x: w.x1, y: w.y1 }); points.set(b, { x: w.x2, y: w.y2 });
+    if (!edges.has(a)) edges.set(a, new Set());
+    if (!edges.has(b)) edges.set(b, new Set());
+    edges.get(a)?.add(b); edges.get(b)?.add(a);
+  }
+  const seen = new Set<string>(), path: string[] = [];
+  const visit = (node: string, parent: string | null): boolean => {
+    const index = path.indexOf(node);
+    if (index >= 0) {
+      const loop = path.slice(index).map(k => points.get(k)!);
+      const area = loop.reduce((sum, p, i) => { const q = loop[(i + 1) % loop.length]!; return sum + p.x * q.y - q.x * p.y; }, 0);
+      return loop.length >= 3 && Math.abs(area) > 1;
+    }
+    if (seen.has(node)) return false;
+    seen.add(node); path.push(node);
+    for (const next of edges.get(node) ?? []) if (next !== parent && visit(next, node)) return true;
+    path.pop(); return false;
+  };
+  for (const node of edges.keys()) if (visit(node, null)) return true;
+  return false;
+}
+
 /** `north` = degrees the plan's north is turned clockwise from the top of the sheet. */
 export function runAudit(layout: Pick<Layout, "walls" | "doors" | "windows">, north = 0): AuditResult {
   const { walls, doors, windows } = layout;
@@ -24,7 +54,7 @@ export function runAudit(layout: Pick<Layout, "walls" | "doors" | "windows">, no
     };
   }
   let score = 100;
-  if (walls.length < 4) { score -= 25; warnings.push("Incomplete enclosure: Layout requires minimum 4 perimeter walls."); }
+  if (walls.length < 4 || !hasEnclosure(walls)) { score -= 25; warnings.push("Incomplete enclosure: Connect at least 4 perimeter walls into a closed room."); }
   if (doors.length === 0) { score -= 25; warnings.push("No access point: Layout requires at least 1 ingress door."); }
   if (windows.length === 0) { score -= 15; warnings.push("No natural light: Layout has no fenestration."); }
   else suggestions.push(`Good natural lighting: Layout contains ${windows.length} window(s).`);

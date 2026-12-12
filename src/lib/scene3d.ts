@@ -2,10 +2,12 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Door, FurnitureItem, Layout, WindowItem } from "./layout-types";
-import { FURNITURE_SIZE, OFFSET_X, OFFSET_Z, nearestWall } from "./geometry";
+import { FURNITURE_SIZE, GRID_SIZE, OFFSET_X, OFFSET_Z, nearestWall } from "./geometry";
 import { windowBounds } from './window-geometry';
 import { isCurved, wallPoints } from './arcs';
 import type { SunPosition } from './sun';
+import { doorMirror } from './door-geometry';
+import { storeyElevations } from './storey-geometry';
 
 export type MaterialPreset = "oak" | "concrete" | "glass" | "sage" | "brick" | "plaster";
 export type FloorPreset = "oak" | "walnut" | "tile" | "terrazzo";
@@ -34,7 +36,7 @@ const WALL_H = 56;
 const DOOR_H = 44;
 const SILL_H = 18;
 const WIN_TOP = 44;
-const PX = 0.05; // 20px = 1m
+const PX = 1 / GRID_SIZE;
 
 const std = (color: string, roughness = 0.6, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
@@ -122,6 +124,7 @@ const FURN_BUILDERS = { sofa: buildSofa, bed: buildBed, plant: buildPlant, tv_un
 function buildDoor(door: Door, T: number) {
   const g = new THREE.Group();
   const w = door.width;
+  g.scale.x = doorMirror(door.swing);
   const trim = std("#f1f5f9", 0.4), oak = std("#b07a45", 0.45), inset = std("#94603a", 0.5);
   const steel = new THREE.MeshStandardMaterial({ color: "#d1d5db", metalness: 1, roughness: 0.25 });
   g.add(box(2, DOOR_H + 2, T + 2, trim, -w / 2 - 1, (DOOR_H + 2) / 2, 0));
@@ -410,7 +413,8 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
       if (stack && stack.length > 1) {
         // Stack every floor one storey apart so the whole building is visible.
         const all = new THREE.Group(); const box3 = new THREE.Box3();
-        stack.forEach((l, i) => { const b = buildLayoutGroup(l, preset, floorPreset); b.root.position.y = i * (WALL_H + 1) * PX; all.add(b.root); });
+        const elevations = storeyElevations(stack, WALL_H);
+        stack.forEach((l, i) => { const b = buildLayoutGroup(l, preset, floorPreset); b.root.position.y = (elevations[i] ?? 0) * PX; all.add(b.root); });
         box3.setFromObject(all); const size = box3.getSize(new THREE.Vector3());
         root = all; center = box3.getCenter(new THREE.Vector3()); radius = size.length() / 2;
       } else ({ root, center, radius } = buildLayoutGroup(layout, preset, floorPreset));

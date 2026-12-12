@@ -10,6 +10,7 @@ import { morphFrames, recognise } from "@/lib/sketch";
 
 import { editWall, openingPosition, snapPoint } from "@/lib/editing";
 import { useTheme } from "@/lib/theme";
+import { doorMirror } from "@/lib/door-geometry";
 
 export type Tool = "select" | "pan" | "wall" | "sketch" | "door" | "window" | FurnitureType;
 
@@ -157,7 +158,7 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
       const ang = s && s.dist < 40 ? s.angle : 0;
       ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(ang);
       ctx.fillStyle = C.bg; ctx.fillRect(-d.width / 2, -(s?.wall.thickness ?? 14) / 2 - 1, d.width, (s?.wall.thickness ?? 14) + 2);
-      if (d.swing === "right") ctx.scale(-1, 1);
+      ctx.scale(doorMirror(d.swing), 1);
       ctx.strokeStyle = C.swing; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.moveTo(-d.width / 2, 0); ctx.arc(-d.width / 2, 0, d.width, 0, -Math.PI / 2, true); ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(-d.width / 2, 0); ctx.lineTo(-d.width / 2, -d.width); ctx.lineWidth = 3; ctx.strokeStyle = C.door; ctx.stroke();
@@ -212,7 +213,7 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
     };
     s.raf = requestAnimationFrame(frame);
   };
-  useEffect(() => () => { const s = sketch.current; if (s) { window.clearTimeout(s.hold); cancelAnimationFrame(s.raf); } }, []);
+  useEffect(() => () => { const s = sketch.current; if (s) { window.clearTimeout(s.hold); cancelAnimationFrame(s.raf); sketch.current = null; ink(null); } }, [savedLayout, tool]); // Cancel stale ink when another edit or floor replaces its base drawing.
 
   const toCanvas = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -235,6 +236,7 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
     return p;
   };
   const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (sketch.current?.settling) return;
     if (e.button === 2) { setStart(null); return; }
     const raw = toCanvas(e), p = point(raw, e.shiftKey);
     if (tool === "pan" || e.button === 1 || e.altKey) {

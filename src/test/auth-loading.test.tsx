@@ -33,4 +33,20 @@ describe("Session loading recovery", () => {
     await act(async () => { resolveSession?.({ data: { session: null } }); });
     expect(screen.getByRole("status").textContent).toBe("signed-out");
   });
+  it("ends a non-remembered session in a new tab", async () => {
+    localStorage.setItem("nirmaan-remember", "0");
+    auth.signOut.mockResolvedValue({ error: null });
+    auth.getSession.mockResolvedValue({ data: { session: null } });
+    render(<AuthProvider><SessionState /></AuthProvider>);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("signed-out"));
+    expect(auth.signOut).toHaveBeenCalledOnce();
+  });
+  it("keeps a non-remembered session alive in the current tab", async () => {
+    localStorage.setItem("nirmaan-remember", "0");
+    sessionStorage.setItem("nirmaan-alive", "1");
+    auth.getSession.mockResolvedValue({ data: { session: { user: { id: "test" } } } });
+    render(<AuthProvider><SessionState /></AuthProvider>);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("signed-in"));
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
 });

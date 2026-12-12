@@ -49,7 +49,7 @@ function Login() {
 
   return (
     <AuthCard title="Welcome back" subtitle="Sign in to continue drafting your projects.">
-      <GoogleSignIn />
+      <GoogleSignIn remember={remember} />
       <form onSubmit={submit} className="space-y-4">
         <ErrorBanner msg={err} />
         <div className="space-y-1.5"><Label htmlFor="email">Email</Label><Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl bg-card" /></div>

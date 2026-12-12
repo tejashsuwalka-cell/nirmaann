@@ -19,7 +19,7 @@ export function AuditDrawer({ result, onClose }: { result: AuditResult | null; o
                 <span className={`rounded-full px-3 py-1 text-xs font-bold ${result.passed ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>{result.passed ? "Passed" : "Revision Needed"}</span>
               </div>
               <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-muted">
-                <div className={`h-full rounded-full transition-all duration-700 ${result.score >= 70 ? "bg-success" : "bg-warning"}`} style={{ width: `${result.score}%` }} />
+                <div className={`h-full rounded-full transition-all duration-700 ${result.passed ? "bg-success" : "bg-warning"}`} style={{ width: `${result.score}%` }} />
               </div>
             </div>
             {result.warnings.length > 0 && (

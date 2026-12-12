@@ -2,6 +2,7 @@ import type { Layout } from "./layout-types";
 import { GRID_SIZE, nearestWall } from "./geometry";
 import { isCurved, wallLength, wallMid, wallPoints } from "./arcs";
 import { formatArea, formatLength, type Units } from "./units";
+import { doorMirror } from "./door-geometry";
 
 export interface BlueprintColors { paper: string; ink: string; faint: string }
 export interface BlueprintBrand { name?: string | undefined; registration?: string | undefined; phone?: string | undefined; logo?: string | null | undefined }
@@ -27,7 +28,9 @@ export function blueprintSvg(layout: Layout, meta: BlueprintMeta, c: BlueprintCo
       const d = wallPoints(w, 32).map((p, i) => `${i ? "L" : "M"}${tx(p.x).toFixed(1)} ${ty(p.y).toFixed(1)}`).join(" ");
       out.push(`<path d="${d}" fill="none" stroke="${c.ink}" stroke-width="${w.thickness}" stroke-linejoin="round"/>`);
       const m = wallMid(w), ox = m.x - (w.x1 + w.x2) / 2, oy = m.y - (w.y1 + w.y2) / 2, l = Math.hypot(ox, oy) || 1;
-      out.push(`<text x="${tx(m.x) + (ox / l) * 20}" y="${ty(m.y) + (oy / l) * 20 + 3}" fill="${c.ink}" font-size="10" text-anchor="middle" ${mono}>${text}</text>`);
+      const labelX = tx(m.x) + (ox / l) * 20, labelY = ty(m.y) + (oy / l) * 20 + 3;
+      const labelWidth = text.length * 6.5 + 8;
+      out.push(`<rect x="${labelX - labelWidth / 2}" y="${labelY - 10}" width="${labelWidth}" height="14" fill="${c.paper}"/><text x="${labelX}" y="${labelY}" fill="${c.ink}" font-size="10" text-anchor="middle" ${mono}>${text}</text>`);
       continue;
     }
     out.push(`<line x1="${tx(w.x1)}" y1="${ty(w.y1)}" x2="${tx(w.x2)}" y2="${ty(w.y2)}" stroke="${c.ink}" stroke-width="${w.thickness}" stroke-linecap="square"/>`);
@@ -38,15 +41,17 @@ export function blueprintSvg(layout: Layout, meta: BlueprintMeta, c: BlueprintCo
     if (nx * cx + ny * cy > 0) { nx = -nx; ny = -ny; }
     const mx = tx((w.x1 + w.x2) / 2) + nx, my = ty((w.y1 + w.y2) / 2) + ny;
     out.push(`<line x1="${tx(w.x1) + nx}" y1="${ty(w.y1) + ny}" x2="${tx(w.x2) + nx}" y2="${ty(w.y2) + ny}" stroke="${c.ink}" stroke-width="0.7"/>`);
-    out.push(`<text x="${mx}" y="${my - 3}" fill="${c.ink}" font-size="10" text-anchor="middle" ${mono}>${text}</text>`);
+    const angle = a * 180 / Math.PI;
+    const readable = angle > 90 ? angle - 180 : angle < -90 ? angle + 180 : angle;
+    out.push(`<text x="${mx}" y="${my - 3}" transform="rotate(${readable} ${mx} ${my})" fill="${c.ink}" font-size="10" text-anchor="middle" ${mono}>${text}</text>`);
   }
-  const opening = (o: { x: number; y: number; width: number; wallId?: string | undefined }, kind: "door" | "window") => {
+  const opening = (o: { x: number; y: number; width: number; wallId?: string | undefined; swing?: "left" | "right" | undefined }, kind: "door" | "window") => {
     const s = nearestWall(o.x, o.y, layout.walls, o.wallId);
     const deg = ((s?.angle ?? 0) * 180) / Math.PI, t = (s?.wall.thickness ?? 14) + 2, hw = o.width / 2;
     const body = kind === "window"
       ? `<rect x="${-hw}" y="${-t / 2}" width="${o.width}" height="${t}" fill="${c.paper}" stroke="${c.ink}" stroke-width="1"/><line x1="${-hw}" y1="0" x2="${hw}" y2="0" stroke="${c.ink}"/>`
-      : `<rect x="${-hw}" y="${-t / 2}" width="${o.width}" height="${t}" fill="${c.paper}"/><path d="M${-hw} 0 L${-hw} ${-o.width} A${o.width} ${o.width} 0 0 1 ${hw} 0" fill="none" stroke="${c.ink}" stroke-width="1" stroke-dasharray="3 2"/>`;
-    out.push(`<g transform="translate(${tx(o.x)} ${ty(o.y)}) rotate(${deg})">${body}</g>`);
+      : `<rect x="${-hw}" y="${-t / 2}" width="${o.width}" height="${t}" fill="${c.paper}"/><path d="M${hw} 0 A${o.width} ${o.width} 0 0 0 ${-hw} ${-o.width}" fill="none" stroke="${c.ink}" stroke-width="1" stroke-dasharray="3 2"/><path d="M${-hw} 0 L${-hw} ${-o.width}" fill="none" stroke="${c.ink}" stroke-width="1.5"/>`;
+    out.push(`<g transform="translate(${tx(o.x)} ${ty(o.y)}) rotate(${deg}) scale(${kind === "door" ? doorMirror(o.swing) : 1} 1)">${body}</g>`);
   };
   layout.windows.forEach(w => opening(w, "window"));
   layout.doors.forEach(d => opening(d, "door"));

@@ -45,10 +45,13 @@ use the editor.
 - Lengths are stored in canvas px/metres only; feet-inches is a display/parse layer in src/lib/units.ts chosen by `projects.settings.units`, so stored drawings never change when units switch.
 - Per-project choices (units, north angle, city/latitude) live in `projects.settings` jsonb, read through `normalizeSettings` and saved with the layout; north is degrees clockwise from the sheet top and is shared by the 2D compass, 3D compass, audit and blueprint sheet.
 - A curved wall is a normal wall with a signed `curve` bulge (src/lib/arcs.ts); every renderer draws it from `wallPoints`, and doors/windows are restricted to straight walls in `openingPosition`.
-- Freehand recognition (src/lib/sketch.ts) is pure TS; the canvas animates the stroke on a separate overlay canvas so the plan canvas does not redraw during the morph.
+- Freehand recognition (src/lib/sketch.ts) is pure TS; animate on a separate overlay and cancel settling ink when its base layout/tool changes, so stale sketches cannot overwrite edits or another floor.
 - Business details and the Professional/Simple workspace are one `profiles` row per user (not roles); Simple only hides controls in the UI. The logo is a small data URL on that row so sheets and shared pages need no storage bucket.
 - View-only sharing uses `projects.share_token` and the SECURITY DEFINER `get_shared_project` RPC, which returns only that project and the owner's public business fields; do not add an anon SELECT policy on projects or profiles.
 - UI motion uses the `motion` package with the shared springs in src/components/nirmaan/Motion.tsx; SSR-rendered above-the-fold content uses CSS (`studio-enter`, `press`) so it never waits on JavaScript, and page scrolling stays native (no scroll-hijacking library).
 - NIRMAAN's shared Logo and footer use NirmaanSymbol with a CDN alpha-mask in currentColor for theme contrast; derive the local padded favicon from the same uploaded silhouette to keep the identity consistent. Keep the wordmark spacing exception in the base layer beside the global spacing reset so it takes effect without altering other text.
 - Dashboard mobile header and project creation use minmax/auto grids with compact, non-shrinking actions; truncate business names so user content cannot crowd the logo or Sign Out.
+- Door hinge mirroring comes from src/lib/door-geometry.ts in canvas, SVG and 3D; vertical sheet dimensions rotate along the wall to remain legible.
+- Audit enclosure checks require a connected non-zero-area perimeter cycle as well as the minimum wall count; status colours follow passed, not score alone.
+- Import validates openings with openingPosition; 3D scale derives from GRID_SIZE and stack elevations clear actual wall heights via storey-geometry.ts.
 <!-- AGENT-MEMORY:END -->

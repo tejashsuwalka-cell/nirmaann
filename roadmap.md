@@ -6,6 +6,10 @@
 - [x] Run rule tests and desktop/mobile workflow checks.
 
 # Current refinements
+- [x] Full app check: public pages, validation, sessions and mobile/desktop controls; external OAuth/email delivery and profile-logo upload not retested.
+- [x] Full app check: touch/mouse drawing, properties, undo/redo, floors, save/reopen, 3D and sun.
+- [x] Full app check: real blueprint recognition, downloads and signed-out sharing/revocation.
+- [x] Fix confirmed issues and pass 64 regression tests; remove all temporary test projects.
 - [x] Compact and align dashboard controls; check phone/desktop actions and profile panel.
 - [x] Enable Lovable authentication and verify initiation.
 - [x] Add Google sign-in and remove the Lovable button from both account pages.

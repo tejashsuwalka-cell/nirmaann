@@ -1,5 +1,6 @@
 import type { Layout } from "./layout-types";
 import { CANVAS_H, CANVAS_W, GRID_SIZE, WALL_THICKNESS, DOOR_WIDTH, WINDOW_WIDTH, nearestWall, uid } from "./geometry";
+import { openingPosition } from "./editing";
 
 export interface Floor { id: string; name: string; layout: Layout }
 
@@ -25,12 +26,15 @@ export function planToLayout(plan: ScannedPlan): Layout {
   const walls = plan.walls
     .map(w => ({ id: uid("wall"), x1: r(w.x1 * s + ox), y1: r(w.y1 * s + oy), x2: r(w.x2 * s + ox), y2: r(w.y2 * s + oy), thickness: Math.max(6, Math.min(30, (w.thickness || 0.2) * GRID_SIZE)) || WALL_THICKNESS, height: 56 }))
     .filter(w => Math.hypot(w.x2 - w.x1, w.y2 - w.y1) >= 5);
+  const accepted: Layout = { walls, doors: [], windows: [], furniture: [] };
   const attach = (o: { x: number; y: number; width: number }, fallback: number) => {
     const n = nearestWall(o.x * s + ox, o.y * s + oy, walls);
     if (!n || n.dist > 30) return null;
-    return { id: uid("o"), wallId: n.wall.id, x: n.projX, y: n.projY, width: Math.max(16, (o.width || fallback / GRID_SIZE) * s) };
+    const width = Math.max(16, (o.width || fallback / GRID_SIZE) * s);
+    const position = openingPosition(accepted, n.projX, n.projY, width, undefined, n.wall.id);
+    return position ? { id: uid("o"), ...position, width } : null;
   };
-  const doors = plan.doors.map(d => attach(d, DOOR_WIDTH)).filter(<T,>(v: T | null): v is T => !!v).map(d => ({ ...d, swing: "left" as const }));
-  const windows = plan.windows.map(w => attach(w, WINDOW_WIDTH)).filter(<T,>(v: T | null): v is T => !!v).map(w => ({ ...w, height: 26, sillHeight: 18 }));
-  return { walls, doors, windows, furniture: [] };
+  for (const d of plan.doors) { const door = attach(d, DOOR_WIDTH); if (door) accepted.doors.push({ ...door, swing: "left" }); }
+  for (const w of plan.windows) { const window = attach(w, WINDOW_WIDTH); if (window) accepted.windows.push({ ...window, height: 26, sillHeight: 18 }); }
+  return accepted;
 }
