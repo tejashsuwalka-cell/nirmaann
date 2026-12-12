@@ -254,6 +254,10 @@
   }
   html { overflow-x: clip; }
   * { letter-spacing: 0 !important; }
+  .nirmaan-wordmark { letter-spacing: 0.02em !important; }
+  @media (min-width: 360px) { .nirmaan-wordmark { letter-spacing: 0.08em !important; } }
+  @media (min-width: 390px) { .nirmaan-wordmark { letter-spacing: 0.12em !important; } }
+  @media (min-width: 640px) { .nirmaan-wordmark { letter-spacing: 0.14em !important; } }
   h1, h2 { font-weight: 500; }
 }
 

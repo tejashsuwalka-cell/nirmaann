@@ -49,5 +49,5 @@ use the editor.
 - Business details and the Professional/Simple workspace are one `profiles` row per user (not roles); Simple only hides controls in the UI. The logo is a small data URL on that row so sheets and shared pages need no storage bucket.
 - View-only sharing uses `projects.share_token` and the SECURITY DEFINER `get_shared_project` RPC, which returns only that project and the owner's public business fields; do not add an anon SELECT policy on projects or profiles.
 - UI motion uses the `motion` package with the shared springs in src/components/nirmaan/Motion.tsx; SSR-rendered above-the-fold content uses CSS (`studio-enter`, `press`) so it never waits on JavaScript, and page scrolling stays native (no scroll-hijacking library).
-- NIRMAAN's shared Logo and footer use NirmaanSymbol with a CDN alpha-mask in currentColor for theme contrast; derive the local padded favicon from the same uploaded silhouette to keep the identity consistent.
+- NIRMAAN's shared Logo and footer use NirmaanSymbol with a CDN alpha-mask in currentColor for theme contrast; derive the local padded favicon from the same uploaded silhouette to keep the identity consistent. Keep the wordmark spacing exception in the base layer beside the global spacing reset so it takes effect without altering other text.
 <!-- AGENT-MEMORY:END -->
