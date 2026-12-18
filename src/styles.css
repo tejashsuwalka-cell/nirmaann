@@ -292,9 +292,11 @@ html:has(.front-page) { scroll-behavior: smooth; }
   to { transform: translate3d(1%, 0, 0) scale(1.08); }
 }
 .editor-shell { min-height: 100dvh; }
-.editor-grid { display: grid; grid-template-columns: 64px minmax(0, 1fr) 248px; }
+.editor-grid { display: grid; grid-template-columns: 113px minmax(0, 1fr) 248px; }
 .editor-stage { min-height: 540px; }
 .editor-tools { border-right: 1px solid var(--border); background: var(--popover); }
+/* Every drawing tool stays in view: a two-column rail that follows the page on wide screens, a two-row bar pinned above the canvas on phones. */
+.editor-toolbar { position: sticky; top: 0; display: grid; grid-template-columns: repeat(2, 48px); gap: 4px; padding: 6px; }
 .studio-enter { animation: studio-enter 900ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 @keyframes studio-enter { from { opacity: 0; transform: translate3d(0, 22px, 0); filter: blur(6px); } to { opacity: 1; transform: translate3d(0, 0, 0); filter: blur(0); } }
 .studio-enter-late { animation-delay: 140ms; }
@@ -302,13 +304,14 @@ html:has(.front-page) { scroll-behavior: smooth; }
 .press { transition: transform 420ms cubic-bezier(0.22, 1.4, 0.36, 1), background-color 180ms ease, color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease; }
 .press:active:not(:disabled) { transform: scale(0.96); transition-duration: 90ms, 180ms, 180ms, 180ms, 180ms, 180ms; }
 @media (max-width: 900px) {
-  .editor-grid { grid-template-columns: 56px minmax(0, 1fr); }
+  .editor-grid { grid-template-columns: 113px minmax(0, 1fr); }
   .editor-grid .studio-panel { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); }
   .editor-stage { min-height: 0; }
 }
-@media (max-width: 540px) {
+@media (max-width: 639.98px) {
   .editor-grid { display: flex; flex-direction: column; }
-  .editor-tools { display: flex; flex-wrap: wrap; overflow-x: clip; border-right: 0; border-bottom: 1px solid var(--border); }
+  .editor-tools { position: sticky; top: 0; z-index: 20; border-right: 0; border-bottom: 1px solid var(--border); }
+  .editor-toolbar { position: static; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; padding: 4px 6px; }
 }
 
 .editor-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }

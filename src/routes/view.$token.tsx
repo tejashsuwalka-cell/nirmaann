@@ -33,7 +33,7 @@ function SharedView() {
   const { token } = Route.useParams();
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ["shared", token], queryFn: () => getSharedProject(token), retry: 1 });
   const [active, setActive] = useState(0);
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(true);
   const [orbit, setOrbit] = useState(true);
   const [units, setUnits] = useState<Units | null>(null);
   const floors = useMemo<Floor[]>(() => data ? [{ id: "ground", name: floorName(0), layout: { walls: data.walls ?? [], doors: data.doors ?? [], windows: data.windows ?? [], furniture: data.furniture ?? [] } }, ...(data.floors ?? [])] : [], [data]);
@@ -63,7 +63,7 @@ function SharedView() {
         <div className="mt-4 grid gap-5 lg:grid-cols-2">
           <Reveal delay={0.05} className="studio-surface overflow-hidden rounded-md">
             <h2 className="flex items-center gap-2 border-b border-border px-4 py-3 font-mono text-xs text-muted-foreground"><Box className="size-4" />3D · DRAG TO LOOK AROUND</h2>
-            <div className="relative"><Scene3D layout={floor.layout} stack={stack} preset="oak" autoRotate={orbit} north={settings.north} className="h-[52dvh] min-h-[340px] w-full" />
+            <div className="relative"><Scene3D layout={floor.layout} stack={stack} preset="oak" autoRotate={orbit} north={settings.north} controls className="h-[52dvh] min-h-[340px] w-full" />
               {floors.length > 1 && <Button className="absolute bottom-3 left-3" size="sm" variant={showAll ? "default" : "outline"} aria-pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? "All floors" : "This floor only"}</Button>}
               <Button className="absolute bottom-3 right-3" size="sm" variant="outline" onClick={() => setOrbit(o => !o)} aria-label={orbit ? "Pause orbit" : "Start orbit"}>{orbit ? <Pause /> : <Play />}{orbit ? "Pause" : "Orbit"}</Button>
             </div>

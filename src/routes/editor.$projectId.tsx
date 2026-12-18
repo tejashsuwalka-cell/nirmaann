@@ -49,6 +49,7 @@ export const Route = createFileRoute("/editor/$projectId")({
   component: Editor,
 });
 
+const TOOL_BUTTON = "h-12 w-full min-w-0 shrink-0 flex-col gap-0.5 px-0 text-[9px] sm:h-14 sm:w-12 sm:gap-1 sm:text-[10px]";
 const TOOLS: { id: Tool; label: string; icon: typeof Sofa }[] = [
   { id: "select", label: "Select", icon: MousePointer2 }, { id: "pan", label: "Pan", icon: Hand },
   { id: "wall", label: "Wall", icon: SquareDashed }, { id: "sketch", label: "Sketch", icon: Spline }, { id: "door", label: "Door", icon: DoorOpen },
@@ -80,7 +81,7 @@ function Editor() {
   const [viewRevision, setViewRevision] = useState(0);
   const [retry, setRetry] = useState(0);
   const [floors, setFloors] = useState<Floor[]>([]);
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(true);
   const [active, setActive] = useState(0);
   const [ghostOn, setGhostOn] = useState(true);
   const [scanning, setScanning] = useState(false);
@@ -240,6 +241,7 @@ function Editor() {
   if (loadError) return <div className="grid min-h-screen place-items-center"><div className="space-y-5 text-center"><h1 className="text-2xl">{loadError}</h1><Button onClick={() => setRetry(r => r + 1)}>Retry</Button><Button variant="outline" asChild><Link to="/dashboard">Your projects</Link></Button></div></div>;
   if (!loaded) return <PageLoader label="Loading project" />;
 
+  const toolButton = (t: (typeof TOOLS)[number]) => <Button key={t.id} variant="ghost" disabled={mode === "3d"} aria-label={t.label} aria-pressed={tool === t.id} title={t.id === "select" ? "Select — tap an item, then drag it to move it" : t.id === "pan" ? "Pan — drag to move around the drawing" : t.label} className={`relative isolate hover:bg-transparent ${TOOL_BUTTON}`} onClick={() => { setTool(t.id); setSelected(null); }}>{tool === t.id && <Pill group="tool" />}<t.icon />{t.label}</Button>;
   const selectedLabel = selWall ? "Wall" : selDoor ? "Door" : selWindow ? "Window" : selFurn ? selFurn.type.replace("_", " ") : "Project";
   return <div className="editor-shell bg-background">
     <header className="studio-header flex flex-wrap items-center gap-2 px-3 py-3">
@@ -249,8 +251,6 @@ function Editor() {
       <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1" inert={scanning}>
         <ThemeToggle />
         <Button variant="ghost" size="sm" aria-label={`Workspace: ${simple ? "Simple" : "Professional"}. Switch`} title={`Switch to the ${simple ? "Professional" : "Simple"} workspace`} onClick={switchWorkspace}>{MODES.find(m => m.id === (simple ? "client" : "pro"))?.short}</Button>
-        <Button variant="ghost" size="icon" title="Undo (Ctrl/⌘ Z)" aria-label="Undo" disabled={!history.canUndo} onClick={back}><Undo2 /></Button>
-        <Button variant="ghost" size="icon" title="Redo (Ctrl/⌘ Shift Z)" aria-label="Redo" disabled={!history.canRedo} onClick={forward}><Redo2 /></Button>
         <Button variant="outline" onClick={save} disabled={saving} aria-label="Save layout">{saving ? <HouseLoader label="Saving" /> : <Save />}<span className="hidden sm:inline">Save</span></Button>
         <Button variant="outline" onClick={() => setShareOpen(true)} aria-label="Share"><Share2 /><span className="hidden sm:inline">Share</span></Button>
         <Button onClick={() => setAudit(runAudit(layout, settings.north))}><ClipboardCheck />Audit</Button>
@@ -273,13 +273,17 @@ function Editor() {
       </div>
     </div>
     <div className="relative" aria-busy={scanning}><main className="editor-grid" inert={scanning}>
-      <nav className="editor-tools gap-1 p-1.5" aria-label="Drawing tools">
-        {TOOLS.map(t => <Button key={t.id} variant="ghost" disabled={mode === "3d"} aria-label={t.label} aria-pressed={tool === t.id} title={t.label} className="relative isolate h-14 w-12 shrink-0 flex-col gap-1 px-0 text-[10px] hover:bg-transparent" onClick={() => { setTool(t.id); setSelected(null); }}>{tool === t.id && <Pill group="tool" />}<t.icon />{t.label}</Button>)}
-        <Button variant="ghost" title="Load sample room" aria-label="Preset" className="h-14 w-12 shrink-0 flex-col gap-1 px-0 text-[10px]" onClick={() => { if (!layout.walls.length || confirm("Replace this layout with the sample room? You can undo this.")) { update(presetLayout()); setSelected(null); } }}><Wand2 />Preset</Button>
-        <Button variant="ghost" title="Clear layout" aria-label="Clear" className="h-14 w-12 shrink-0 flex-col gap-1 px-0 text-[10px] text-destructive" onClick={() => { if (confirm("Clear this layout? You can undo this.")) { update(emptyLayout()); setSelected(null); } }}><Eraser />Clear</Button>
-      </nav>
+      <nav className="editor-tools" aria-label="Drawing tools"><div className="editor-toolbar">
+        {TOOLS.slice(0, 6).map(toolButton)}
+        <Button variant="ghost" title="Undo (Ctrl/⌘ Z)" aria-label="Undo" disabled={!history.canUndo} className={TOOL_BUTTON} onClick={back}><Undo2 />Undo</Button>
+        <Button variant="ghost" title="Redo (Ctrl/⌘ Shift Z)" aria-label="Redo" disabled={!history.canRedo} className={TOOL_BUTTON} onClick={forward}><Redo2 />Redo</Button>
+        {TOOLS.slice(6).map(toolButton)}
+        <Button variant="ghost" title="Delete the selected item (Delete key)" aria-label="Delete selected" disabled={!selected || mode === "3d"} className={`${TOOL_BUTTON} text-destructive`} onClick={deleteSelected}><Trash2 />Delete</Button>
+        <Button variant="ghost" title="Load sample room" aria-label="Preset" className={TOOL_BUTTON} onClick={() => { if (!layout.walls.length || confirm("Replace this layout with the sample room? You can undo this.")) { update(presetLayout()); setSelected(null); } }}><Wand2 />Preset</Button>
+        <Button variant="ghost" title="Clear layout" aria-label="Clear" className={`${TOOL_BUTTON} text-destructive`} onClick={() => { if (confirm("Clear this layout? You can undo this.")) { update(emptyLayout()); setSelected(null); } }}><Eraser />Clear</Button>
+      </div></nav>
       <section className={`editor-stage relative min-w-0 ${mode === "split" ? "editor-split" : ""}`}>
-        {mode !== "3d" && <div className="min-w-0 p-2 sm:p-6"><div className="relative"><BlueprintCanvas units={units} key={viewRevision} layout={layout} onChange={update} tool={tool} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} snapEnabled={snapEnabled} onNotice={toast.error} ghost={active > 0 && ghostOn ? allFloors[active - 1]?.layout : undefined} /><Compass angle={settings.north} onChange={north => patchSettings({ north })} className="absolute right-2 top-2" /></div><div className="mt-3 flex justify-between border-t border-border pt-3 font-mono text-[10px] text-muted-foreground"><span>PLAN / {String(active).padStart(2, "0")} · {allFloors[active]?.name}</span><span>1 GRID = {formatLength(GRID_SIZE, units, 0)}</span><span>N {Math.round(settings.north)}°</span></div></div>} {mode !== "2d" && <motion.div initial={{ opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={SOFT_SPRING} className="relative min-w-0"><Scene3D layout={layout} stack={stack} preset={preset} floorPreset={floorPreset} autoRotate={autoRotate} north={settings.north} sun={sun} className={mode === "split" ? "split-scene w-full" : "h-[70dvh] min-h-[380px] w-full"} />{allFloors.length > 1 && <Button className="absolute bottom-4 left-4" variant={showAll ? "default" : "outline"} onClick={() => setShowAll(v => !v)} aria-pressed={showAll}>{showAll ? "All floors" : "This floor only"}</Button>}<Button className="absolute bottom-4 right-4" variant="outline" onClick={() => setAutoRotate(a => !a)} aria-label={autoRotate ? "Pause orbit" : "Start orbit"}>{autoRotate ? <Pause /> : <Play />}{autoRotate ? "Pause" : "Orbit"}</Button></motion.div>}
+        {mode !== "3d" && <div className="min-w-0 p-2 sm:p-6"><div className="relative"><BlueprintCanvas units={units} key={viewRevision} layout={layout} onChange={update} tool={tool} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} snapEnabled={snapEnabled} onNotice={toast.error} ghost={active > 0 && ghostOn ? allFloors[active - 1]?.layout : undefined} /><Compass angle={settings.north} onChange={north => patchSettings({ north })} className="absolute right-2 top-2" /></div><div className="mt-3 flex justify-between border-t border-border pt-3 font-mono text-[10px] text-muted-foreground"><span>PLAN / {String(active).padStart(2, "0")} · {allFloors[active]?.name}</span><span>1 GRID = {formatLength(GRID_SIZE, units, 0)}</span><span>N {Math.round(settings.north)}°</span></div></div>} {mode !== "2d" && <motion.div initial={{ opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={SOFT_SPRING} className="relative min-w-0"><Scene3D layout={layout} stack={stack} preset={preset} floorPreset={floorPreset} autoRotate={autoRotate} north={settings.north} sun={sun} controls className={mode === "split" ? "split-scene w-full" : "h-[58dvh] min-h-[340px] w-full sm:h-[70dvh] sm:min-h-[380px]"} />{allFloors.length > 1 && <Button className="absolute bottom-4 left-4" variant={showAll ? "default" : "outline"} onClick={() => setShowAll(v => !v)} aria-pressed={showAll}>{showAll ? "All floors" : "This floor only"}</Button>}<Button className="absolute bottom-4 right-4" variant="outline" onClick={() => setAutoRotate(a => !a)} aria-label={autoRotate ? "Pause orbit" : "Start orbit"}>{autoRotate ? <Pause /> : <Play />}{autoRotate ? "Pause" : "Orbit"}</Button></motion.div>}
       </section>
       <aside className="studio-panel space-y-5 p-5">
         <AnimatePresence mode="wait" initial={false}><motion.div key={`${selected ?? "overview"}-${mode === "3d" ? "3d" : "plan"}`} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10, transition: { duration: 0.12 } }} transition={SPRING} className="space-y-5">

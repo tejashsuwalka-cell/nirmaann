@@ -304,6 +304,10 @@ export interface Viewer {
   setParallax: (x: number, y: number) => void;
   /** Light the model from a real sun position; null returns to the studio light. `north` = degrees north is turned clockwise from the top of the plan. */
   setSun: (sun: SunPosition | null, north: number) => void;
+  /** Glide the camera nearer (factor < 1) or farther (factor > 1) from the point it turns around. */
+  zoomBy: (factor: number) => void;
+  /** Frame the whole model again and turn around its centre. */
+  resetView: () => void;
   dispose: () => void;
 }
 
@@ -352,7 +356,8 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 500);
   camera.position.set(14, 12, 14);
   const controls = new OrbitControls(camera, renderer.domElement);
-  renderer.domElement.style.touchAction = "pan-y";
+  // A viewer people explore owns its gestures (one finger turns, two fingers zoom); a decorative one lets the page scroll.
+  renderer.domElement.style.touchAction = (opts.enableZoom ?? true) ? "none" : "pan-y";
   const pageScroll = (event: WheelEvent) => {
     if (!event.ctrlKey && !event.metaKey) event.stopImmediatePropagation();
   };
@@ -360,6 +365,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   controls.enableDamping = true;
   controls.autoRotate = !!opts.autoRotate;
   controls.autoRotateSpeed = 1.1;
+  controls.minPolarAngle = 0.05;
   controls.maxPolarAngle = Math.PI / 2.1;
   controls.enableZoom = opts.enableZoom ?? true;
   controls.minDistance = 4;
@@ -371,6 +377,20 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   const parallax = { x: 0, y: 0 };
   const focus = new THREE.Vector3();
   let reach = 8, study: { sun: SunPosition; north: number } | null = null, turned = NaN;
+  let goal: number | null = null, framed = false;
+  const offset = new THREE.Vector3();
+  controls.addEventListener("start", () => { goal = null; });
+  /** Frame the model around its centre; `keepAngle` keeps the direction the person is looking from. */
+  const fit = (keepAngle: boolean) => {
+    const verticalFov = THREE.MathUtils.degToRad(camera.fov);
+    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * camera.aspect);
+    const d = reach / Math.sin(Math.min(verticalFov, horizontalFov) / 2) * 1.2;
+    controls.maxDistance = Math.max(60, d * 2);
+    if (keepAngle) offset.copy(camera.position).sub(controls.target).normalize(); else offset.set(0.75, 0.7, 0.85).normalize();
+    controls.target.copy(focus);
+    camera.position.copy(focus).addScaledVector(offset, d * 1.33);
+    goal = null;
+  };
   const light = () => {
     sun.target.position.copy(focus); sun.target.updateMatrixWorld();
     const span = Math.max(14, reach * 1.6);
@@ -399,6 +419,12 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
     raf = requestAnimationFrame(loop);
     pivot.rotation.y += (parallax.x * 0.25 - pivot.rotation.y) * 0.05;
     pivot.rotation.x += (parallax.y * 0.08 - pivot.rotation.x) * 0.05;
+    if (goal !== null) {
+      offset.copy(camera.position).sub(controls.target);
+      const length = offset.length(), next = length + (goal - length) * 0.2;
+      camera.position.copy(controls.target).addScaledVector(offset, next / length);
+      if (Math.abs(goal - next) < 0.01) goal = null;
+    }
     controls.update();
     if (opts.onTurn) { const a = Math.round(THREE.MathUtils.radToDeg(controls.getAzimuthalAngle()) * 2) / 2; if (a !== turned) { turned = a; opts.onTurn(a); } }
     renderer.render(scene, camera);
@@ -420,16 +446,18 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
       } else ({ root, center, radius } = buildLayoutGroup(layout, preset, floorPreset));
       content = root;
       pivot.add(root);
+      const moved = center.clone().sub(focus);
       focus.copy(center); reach = Math.max(radius, 2); light();
-      if (refit) {
-        controls.target.copy(center);
-        const verticalFov = THREE.MathUtils.degToRad(camera.fov);
-        const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * camera.aspect);
-        const d = Math.max(radius, 2) / Math.sin(Math.min(verticalFov, horizontalFov) / 2) * 1.2;
-        controls.maxDistance = Math.max(60, d * 2);
-        camera.position.set(center.x + d * 0.75, d * 0.7, center.z + d * 0.85);
-      }
+      if (refit) fit(framed);
+      // Follow the model when its centre shifts, so turning always stays around the house.
+      else { controls.target.add(moved); camera.position.add(moved); }
+      framed = true;
     },
+    zoomBy(factor) {
+      const current = goal ?? camera.position.distanceTo(controls.target);
+      goal = THREE.MathUtils.clamp(current * factor, controls.minDistance, controls.maxDistance);
+    },
+    resetView() { fit(false); },
     setAutoRotate(on) { controls.autoRotate = on; },
     setParallax(x, y) { parallax.x = x; parallax.y = y; },
     setSun(position, north) { study = position ? { sun: position, north } : null; light(); },

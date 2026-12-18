@@ -45,3 +45,8 @@
 - [x] Tests for the new rules and a signed-in check on desktop and phone.
 - [x] Premium motion pass: iOS-style spring animations across pages, panels, buttons and dialogs (Motion library), keeping scrolling native.
 - [x] Correct the creator name in the footer to Tejash Suwalka.
+
+# Editor tools and 3D building
+- [x] Keep every drawing tool, Undo, Redo and Delete together and in view on phone, tablet and desktop.
+- [x] Show all floors stacked as one building in 3D by default (editor and shared view).
+- [x] Fix 3D turning by finger and mouse, add zoom/reset buttons and keep the turn centred on the house.
