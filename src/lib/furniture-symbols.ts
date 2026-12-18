@@ -27,6 +27,7 @@ export function planSymbol(type: FurnitureType): SymbolPart[] | null {
     case "desk": return [dot("soft", 0, 5.5, 4.6), rect("body", l, t, w, 12, 1), rect("dark", -4, t + 3, 8, 5, 0.6)];
     case "toilet": return [rect("body", l, t, w, 4, 1), rect("body", -3.6, t + 4, 7.2, 10, 3.6), rect("soft", -2.4, t + 5.4, 4.8, 7, 2.4)];
     case "basin": return [rect("body", l, t, w, d, 1), rect("soft", -4.5, -2.4, 9, 6, 3), dot("dark", 0, -3.6, 0.8)];
+    case "stairs": return [rect("body", l, t, w, d, 0.5), ...Array.from({ length: 11 }, (_, i) => rect("dark", l, t + 5 * (i + 1) - 0.3, w, 0.6, 0)), rect("dark", -0.4, t + 6, 0.8, d - 12, 0), rect("dark", -3, t + 5, 6, 1.2, 0)];
     default: return null;
   }
 }

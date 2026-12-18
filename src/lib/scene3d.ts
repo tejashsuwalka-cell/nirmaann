@@ -10,6 +10,9 @@ import type { SunPosition } from './sun';
 import { doorMirror } from './door-geometry';
 import { storeyElevations } from './storey-geometry';
 import { canStand, detectRooms } from './rooms';
+import { mainEntrance } from './rules';
+import { DEFAULT_OUTSIDE, type Outside } from './settings';
+import { LOOKS, buildFront, buildGrounds, buildRoof, buildSky, buildStairs, slabShape, type Entrance } from './outdoor3d';
 
 export type MaterialPreset = "oak" | "concrete" | "glass" | "sage" | "brick" | "plaster";
 export type FloorPreset = "oak" | "walnut" | "tile" | "terrazzo";
@@ -363,7 +366,7 @@ function buildBasin() {
   g.add(box(w - 2.4, 15.6, 0.2, blackMetal(), 0, 33, -d / 2 + 0.05));
   return g;
 }
-const FURN_BUILDERS = { sofa: buildSofa, bed: buildBed, plant: buildPlant, tv_unit: buildTv, car: buildCar, rug: buildRug, dining: buildDining, kitchen: buildKitchen, wardrobe: buildWardrobe, lamp: buildLamp, armchair: buildArmchair, coffee_table: buildCoffeeTable, desk: buildDesk, toilet: buildToilet, basin: buildBasin };
+const FURN_BUILDERS = { sofa: buildSofa, bed: buildBed, plant: buildPlant, tv_unit: buildTv, car: buildCar, rug: buildRug, dining: buildDining, kitchen: buildKitchen, wardrobe: buildWardrobe, lamp: buildLamp, armchair: buildArmchair, coffee_table: buildCoffeeTable, desk: buildDesk, toilet: buildToilet, basin: buildBasin, stairs: () => buildStairs() };
 
 function doorFrame(g: THREE.Group, w: number, T: number) {
   const trim = std("#efede8", 0.5);
@@ -414,7 +417,7 @@ function buildWindow(win: WindowItem, T: number, wallHeight = WALL_H) {
   const w = Math.max(4, win.width);
   const stone = std("#d8d5cf", 0.85), frame = std("#23272b", 0.45, 0.4);
   // Plain see-through glass that mirrors the room light: it needs no second drawing pass, so turning stays smooth.
-  const glass = new THREE.MeshStandardMaterial({ color: "#cfe1ea", roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.3, depthWrite: false });
+  const glass = new THREE.MeshStandardMaterial({ name: "glass", color: "#cfe1ea", emissive: "#ffd9a0", emissiveIntensity: 0, roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.3, depthWrite: false });
   g.add(box(w + 6, 2, T + 6, stone, 0, sill - 1, 0));
   g.add(box(w, 1.6, T, frame, 0, top - 0.8, 0));
   g.add(box(w, 1.2, T, frame, 0, sill + 0.6, 0));
@@ -468,7 +471,8 @@ function floorTexture() {
   return floorTex;
 }
 
-export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPreset: FloorPreset = "oak") {
+/** `holes` are the flights coming up from the floor below; `pierce` opens this floor's ceiling over its own stairs. */
+export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPreset: FloorPreset = "oak", holes: FurnitureItem[] = [], pierce = false) {
   const root = new THREE.Group();
   root.scale.setScalar(PX);
   const wallMat = wallMaterial(preset);
@@ -483,11 +487,15 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
 
   const texture = floorPreset === "oak" || floorPreset === "walnut" ? floorTexture().clone() : patternedFloor(floorPreset);
   const tile = floorPreset === "tile" ? 48 : 80;
-  texture.repeat.set((maxX - minX + 20) / tile, (maxY - minY + 20) / tile);
+  const cut = holes.length > 0;
+  if (cut) texture.repeat.set(1 / tile, 1 / tile); else texture.repeat.set((maxX - minX + 20) / tile, (maxY - minY + 20) / tile);
   // The floor is a finished slab with a visible edge, so the building sits on something solid.
   const edge = std("#d9d6d0", 0.9);
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(maxX - minX + 20, 3, maxY - minY + 20), [edge, edge, new THREE.MeshStandardMaterial({ map: texture, color: floorPreset === "walnut" ? surfaceColor('--surface-floor-walnut') : new THREE.Color(), roughness: floorPreset === "tile" ? 0.45 : 0.62 }), edge, edge, edge]);
-  floor.position.set((minX + maxX) / 2 - OFFSET_X, -1.4, (minY + maxY) / 2 - OFFSET_Z);
+  const finish = new THREE.MeshStandardMaterial({ map: texture, color: floorPreset === "walnut" ? surfaceColor('--surface-floor-walnut') : new THREE.Color(), roughness: floorPreset === "tile" ? 0.45 : 0.62 });
+  const bx0 = minX - 10 - OFFSET_X, bx1 = maxX + 10 - OFFSET_X, bz0 = minY - 10 - OFFSET_Z, bz1 = maxY + 10 - OFFSET_Z;
+  // Where a flight arrives from below, the slab is cut open around it.
+  const floor = cut ? new THREE.Mesh(new THREE.ExtrudeGeometry(slabShape(bx0, bz0, bx1, bz1, holes), { depth: 3, bevelEnabled: false }), [finish, edge]) : new THREE.Mesh(new THREE.BoxGeometry(maxX - minX + 20, 3, maxY - minY + 20), [edge, edge, finish, edge, edge, edge]);
+  if (cut) { floor.rotation.x = Math.PI / 2; floor.position.y = 0.1; } else floor.position.set((minX + maxX) / 2 - OFFSET_X, -1.4, (minY + maxY) / 2 - OFFSET_Z);
   floor.receiveShadow = true; floor.castShadow = true;
   root.add(floor);
 
@@ -495,8 +503,10 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
   const top = Math.max(WALL_H, ...layout.walls.map(w => w.height ?? WALL_H));
   const ceiling = new THREE.Group();
   ceiling.visible = false; ceiling.userData["ceiling"] = true;
-  const lid = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX + 20, maxY - minY + 20), new THREE.MeshStandardMaterial({ color: "#f4f2ed", emissive: "#efe9df", emissiveIntensity: 0.5, roughness: 0.95, bumpMap: plasterBump(), bumpScale: 0.3 }));
-  lid.rotation.x = Math.PI / 2; lid.position.set((minX + maxX) / 2 - OFFSET_X, top - 0.3, (minY + maxY) / 2 - OFFSET_Z);
+  const flights = layout.furniture.filter(f => f.type === "stairs");
+  const lid = new THREE.Mesh(new THREE.ShapeGeometry(slabShape(bx0, bz0, bx1, bz1, pierce ? flights : [])), new THREE.MeshStandardMaterial({ color: "#f4f2ed", emissive: "#efe9df", emissiveIntensity: 0.5, roughness: 0.95, bumpMap: plasterBump(), bumpScale: 0.3 }));
+  // Hung just below the slab of the floor above, so that slab never shows through.
+  lid.rotation.x = Math.PI / 2; lid.position.y = top - 3.2;
   ceiling.add(lid);
   const glow = new THREE.MeshStandardMaterial({ color: "#fff4e0", emissive: "#ffe2b8", emissiveIntensity: 1.6, roughness: 0.6 }), rim = std("#d9d6d0", 0.5);
   for (const room of detectRooms(layout).rooms) {
@@ -506,7 +516,7 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
       if (detectRooms(layout).at(x, y) !== room) continue;
       for (const [r, mat, lift] of [[2.1, rim, 0.36], [1.5, glow, 0.42]] as const) {
         const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24), mat);
-        disc.rotation.x = Math.PI / 2; disc.position.set(x - OFFSET_X, top - lift, y - OFFSET_Z);
+        disc.rotation.x = Math.PI / 2; disc.position.set(x - OFFSET_X, top - 2.9 - lift, y - OFFSET_Z);
         ceiling.add(disc);
       }
     }
@@ -585,10 +595,11 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
     g.rotation.y = -(f.rotation * Math.PI) / 180;
     g.scale.setScalar(f.scale);
     g.userData["size"] = f.scale;
-    furnishings.push(g);
+    // Stairs are part of the structure: they stay when the furniture is taken away.
+    if (f.type !== "stairs") furnishings.push(g);
     root.add(g);
   }
-  return { root, furnishings, center: new THREE.Vector3(((minX + maxX) / 2 - OFFSET_X) * PX, 0, ((minY + maxY) / 2 - OFFSET_Z) * PX), radius: (Math.hypot(maxX - minX, maxY - minY) / 2) * PX };
+  return { root, furnishings, top, flights, bounds: { minX: minX - OFFSET_X, minY: minY - OFFSET_Z, maxX: maxX - OFFSET_X, maxY: maxY - OFFSET_Z }, center: new THREE.Vector3(((minX + maxX) / 2 - OFFSET_X) * PX, 0, ((minY + maxY) / 2 - OFFSET_Z) * PX), radius: (Math.hypot(maxX - minX, maxY - minY) / 2) * PX };
 }
 
 function disposeTree(o: THREE.Object3D) {
@@ -622,6 +633,8 @@ export interface Viewer {
   steer: (forward: number, turn: number) => void;
   /** How far the building is built: 0 = flat plan, 1 = bare structure, 2 = furnished. */
   setStage: (stage: Stage) => void;
+  /** The roof, front, garden, road, trees and scenery around the house. `exterior` puts the roof on; off, the house stays open from above. */
+  setOutside: (outside: Outside, exterior: boolean) => void;
   dispose: () => void;
 }
 export type Stage = 0 | 1 | 2;
@@ -652,7 +665,8 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   environment.dispose();
   scene.environmentIntensity = 0.5;
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8ab99, 0.26));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xb8ab99, 0.26);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
   sun.position.set(10, 18, 8);
   sun.castShadow = true;
@@ -661,7 +675,12 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   sun.shadow.camera.right = sun.shadow.camera.top = 14;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
   sun.shadow.radius = 4;
+  // Shadows are redrawn only when the model or the light changes, not on every turn of the camera.
+  sun.shadow.autoUpdate = false;
   scene.add(sun);
+  let dirty = 4, shade = true;
+  /** Ask for the picture to be drawn again; nothing is drawn while nothing changes. */
+  const touch = (frames = 2, shadows = false) => { dirty = Math.max(dirty, frames); if (shadows) shade = true; };
   const fill = new THREE.DirectionalLight(0xc7d2fe, 0.45);
   fill.position.set(-10, 8, -6);
   scene.add(fill);
@@ -673,6 +692,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   const groundShade = new THREE.ShadowMaterial({ opacity: 0.2 });
   const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 64), groundShade);
   ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.012;
   ground.receiveShadow = true;
   scene.add(ground);
   // The ground and sky seen through the windows while walking inside.
@@ -681,7 +701,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   scene.add(yard);
   const sky = new THREE.Color("#dde6ee");
 
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 500);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1500);
   camera.position.set(14, 12, 14);
   const controls = new OrbitControls(camera, canvas);
   // A viewer people explore owns its gestures (one finger turns, two fingers zoom); a decorative one lets the page scroll.
@@ -702,7 +722,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   const pivot = new THREE.Group();
   scene.add(pivot);
   let content: THREE.Group | null = null;
-  type Storey = { root: THREE.Group; y: number; layout: Layout; furnishings: THREE.Group[] };
+  type Storey = { root: THREE.Group; y: number; layout: Layout; furnishings: THREE.Group[]; flights: FurnitureItem[] };
   let storeys: Storey[] = [];
   const parallax = { x: 0, y: 0 };
   const focus = new THREE.Vector3();
@@ -710,11 +730,19 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   let goal: number | null = null, framed = false;
   const offset = new THREE.Vector3();
   controls.addEventListener("start", () => { goal = null; });
+  controls.addEventListener("change", () => touch());
+  // Roof, front, garden and sky.
+  let outside: Outside = DEFAULT_OUTSIDE, exterior = false, outdoorKey = "", lastLayout: Parameters<Viewer["setLayout"]> | null = null;
+  const outdoor = new THREE.Group(); outdoor.scale.setScalar(PX); pivot.add(outdoor);
+  const heavens = new THREE.Group(); scene.add(heavens);
+  const frontDirection = new THREE.Vector3(0, 0, 1), sunDirection = new THREE.Vector3(0.5, 0.8, 0.4).normalize();
+  const mood = () => (outside.scenery === "studio" ? null : LOOKS[outside.scenery]);
 
   // Building stage: walls rise from the plan, then the furnishings arrive.
   let stage: Stage = 2, rise = opts.intro ? 0.02 : 1, furnish = opts.intro ? 0 : 1;
   const applyStage = () => {
     let lamp = 0;
+    touch(2, true);
     for (const l of lampLights) l.intensity = 0;
     for (const s of storeys) {
       s.root.scale.y = PX * rise; s.root.position.y = s.y * PX * rise;
@@ -749,14 +777,50 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   const planPoint = (v: THREE.Vector3) => ({ x: v.x / PX + OFFSET_X, y: v.z / PX + OFFSET_Z });
   /** Ceilings, open doors, sky and ground belong to the inside view only. */
   const applyMode = () => {
+    const l = mood();
     content?.traverse(o => {
       if (o.userData["ceiling"]) o.visible = walking;
+      if (o.userData["roof"]) o.visible = exterior && !walking && stage !== 0;
       if (o.userData["leaf"]) o.rotation.y = walking ? 1.45 : 0;
+      // Windows glow from inside in the evening and at night.
+      const m = (o as THREE.Mesh).material;
+      if (m instanceof THREE.MeshStandardMaterial && m.name === "glass") { m.emissiveIntensity = l && !walking ? l.glow : 0; m.opacity = l && !walking && l.glow > 0 ? 0.3 + Math.min(0.5, l.glow * 0.25) : 0.3; }
     });
-    scene.background = walking ? sky : null;
-    yard.visible = walking; ground.visible = !walking;
+    scene.background = walking && !l ? sky : null;
+    heavens.visible = !!l;
+    yard.visible = walking || !!l; ground.visible = !walking && !l;
+    (yard.material as THREE.MeshStandardMaterial).color.set(l ? l.ground : "#bfc2b6");
     roomLight.intensity = walking ? 5.5 : 0;
-    renderer.toneMappingExposure = walking ? 1.04 : 0.96;
+    renderer.toneMappingExposure = walking ? 1.04 : l ? l.exposure : 0.96;
+    touch(3, true);
+  };
+  /** Rebuild what stands around the house, only when the house outline or the choices changed. */
+  const dressOutside = () => {
+    const base = storeys[0];
+    if (!base || !content) return;
+    const box3 = base.root.userData["bounds"] as { minX: number; minY: number; maxX: number; maxY: number } | undefined, door = mainEntrance(base.layout);
+    if (!box3) return;
+    const entrance: Entrance | null = door ? { x: door.x - OFFSET_X, z: door.y - OFFSET_Z, nx: door.nx, nz: door.ny, width: door.width } : null;
+    const key = JSON.stringify([outside, box3, entrance, base.layout.walls.length > 0]);
+    if (key === outdoorKey) return;
+    outdoorKey = key;
+    for (const group of [outdoor, heavens]) { for (const child of [...group.children]) { group.remove(child); disposeTree(child); } }
+    frontDirection.set(entrance?.nx ?? 0, 0, entrance?.nz ?? 1);
+    if (base.layout.walls.length) {
+      if (entrance && outside.front !== "plain") {
+        const front = buildFront(outside.front, (Math.abs(entrance.nz) * (box3.maxX - box3.minX) + Math.abs(entrance.nx) * (box3.maxY - box3.minY)) - 20);
+        front.position.set(entrance.x, 0, entrance.z); front.rotation.y = Math.atan2(entrance.nx, entrance.nz);
+        outdoor.add(front);
+      }
+      outdoor.add(buildGrounds(outside, { ...box3, entrance }));
+    }
+    const l = mood();
+    if (l) {
+      const el = THREE.MathUtils.degToRad(l.elevation), a = THREE.MathUtils.degToRad(l.bearing), fx = frontDirection.x, fz = frontDirection.z;
+      sunDirection.set((fx * Math.cos(a) + fz * Math.sin(a)) * Math.cos(el), Math.sin(el), (-fx * Math.sin(a) + fz * Math.cos(a)) * Math.cos(el));
+      heavens.add(buildSky(l, sunDirection, frontDirection.clone().negate()));
+    }
+    touch(3, true);
   };
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
   /** The floor point under a screen position, with the storey it belongs to. */
@@ -845,6 +909,11 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
     const span = Math.max(14, reach * 1.6);
     sun.shadow.camera.left = sun.shadow.camera.bottom = -span; sun.shadow.camera.right = sun.shadow.camera.top = span;
     sun.shadow.camera.far = span * 8; sun.shadow.camera.updateProjectionMatrix();
+    touch(3, true);
+    heavens.position.set(focus.x, 0, focus.z);
+    const l = mood();
+    hemi.intensity = l && !study ? l.hemisphere : 0.26; scene.environmentIntensity = l?.stars ? 0.12 : 0.5;
+    if (!study && l) { sun.position.copy(focus).addScaledVector(sunDirection, span * 2.5); sun.intensity = l.power; sun.color.set(l.sun); fill.intensity = l.fill; groundShade.opacity = 0.2; return; }
     if (!study) { sun.position.set(focus.x + 10, 18, focus.z + 8); sun.intensity = 2.6; sun.color.set(0xfff1dc); fill.intensity = 0.45; groundShade.opacity = 0.2; sky.set("#dde6ee"); return; }
     const el = THREE.MathUtils.degToRad(Math.max(study.sun.elevation, 1)), az = THREE.MathUtils.degToRad(study.sun.azimuth + study.north), d = span * 2.5;
     sun.position.set(focus.x + Math.cos(el) * Math.sin(az) * d, Math.sin(el) * d, focus.z - Math.cos(el) * Math.cos(az) * d);
@@ -860,6 +929,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
     camera.aspect = w / h;
     if (walking && !tween) camera.fov = walkFov();
     camera.updateProjectionMatrix();
+    touch();
   };
   const ro = new ResizeObserver(resize);
   ro.observe(container);
@@ -870,8 +940,12 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
     raf = requestAnimationFrame(loop);
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    pivot.rotation.y += (parallax.x * 0.25 - pivot.rotation.y) * 0.05;
-    pivot.rotation.x += (parallax.y * 0.08 - pivot.rotation.x) * 0.05;
+    if (Math.abs(parallax.x * 0.25 - pivot.rotation.y) + Math.abs(parallax.y * 0.08 - pivot.rotation.x) > 0.0005) {
+      pivot.rotation.y += (parallax.x * 0.25 - pivot.rotation.y) * 0.05;
+      pivot.rotation.x += (parallax.y * 0.08 - pivot.rotation.x) * 0.05;
+      touch();
+    }
+    if (tween || walking || goal !== null || controls.autoRotate) touch();
     const riseTo = stage === 0 ? 0.02 : 1, furnishTo = stage === 2 && rise > 0.9 ? 1 : 0;
     if (content && (rise !== riseTo || furnish !== furnishTo)) {
       rise += (riseTo - rise) * Math.min(1, dt * 3.4); furnish += (furnishTo - furnish) * Math.min(1, dt * 5);
@@ -895,7 +969,22 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
         // Slide along a wall instead of stopping dead against it.
         if (free(nx, nz)) eye.set(nx, eye.y, nz); else if (free(nx, eye.z)) eye.x = nx; else if (free(eye.x, nz)) eye.z = nz;
       }
+      // On a flight of stairs the eye rises with the steps, and the walk carries on upstairs.
+      let floorY = (s?.y ?? 0) * PX;
+      for (const c of [level, level - 1]) {
+        const lower = storeys[c], upper = storeys[c + 1];
+        if (!lower || !upper || c < 0) continue;
+        for (const f of lower.flights) {
+          const size = FURNITURE_SIZE.stairs, a = (-f.rotation * Math.PI) / 180, dx = eye.x / PX + OFFSET_X - f.x, dy = eye.z / PX + OFFSET_Z - f.y;
+          const lx = (dx * Math.cos(a) - dy * Math.sin(a)) / f.scale, ly = (dx * Math.sin(a) + dy * Math.cos(a)) / f.scale;
+          if (Math.abs(lx) > size.w / 2 + 2 || Math.abs(ly) > size.d / 2) continue;
+          const t = (size.d / 2 - ly) / size.d;
+          floorY = (lower.y + (upper.y - lower.y) * t) * PX; level = t > 0.5 ? c + 1 : c;
+        }
+      }
+      eye.y += (floorY + EYE - eye.y) * Math.min(1, dt * 10);
       if (glide) {
+        glide.y = eye.y;
         const gap = offset.copy(glide).sub(eye), far = gap.length(), move = Math.min(far, (2.2 + far * 2.2) * dt);
         if (far < 0.02) { eye.copy(glide); glide = null; } else eye.addScaledVector(gap, move / far);
       }
@@ -911,6 +1000,9 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
       controls.update();
     }
     if (opts.onTurn) { const a = Math.round(THREE.MathUtils.radToDeg(walking && !tween ? yaw : controls.getAzimuthalAngle()) * 2) / 2; if (a !== turned) { turned = a; opts.onTurn(a); } }
+    if (dirty <= 0) return;
+    dirty--;
+    if (shade) { sun.shadow.needsUpdate = true; shade = false; }
     renderer.render(scene, camera);
     if (!ready && content) { ready = true; opts.onReady?.(); }
   };
@@ -919,26 +1011,33 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   return {
     ...api,
     setLayout(layout, preset, refit = false, floorPreset = "oak", stack) {
+      lastLayout = [layout, preset, false, floorPreset, stack];
       if (content) { pivot.remove(content); disposeTree(content); }
+      const flightsOf = (l: Layout | undefined) => l?.furniture.filter(f => f.type === "stairs") ?? [];
       let root: THREE.Group, center: THREE.Vector3, radius: number;
       if (stack && stack.length > 1) {
         // Stack every floor one storey apart so the whole building is visible.
         const all = new THREE.Group(); const box3 = new THREE.Box3();
         const elevations = storeyElevations(stack, WALL_H);
-        storeys = stack.map((l, i) => { const b = buildLayoutGroup(l, preset, floorPreset), y = elevations[i] ?? 0; b.root.position.y = y * PX; all.add(b.root); return { root: b.root, y, layout: l, furnishings: b.furnishings }; });
+        storeys = stack.map((l, i) => { const b = buildLayoutGroup(l, preset, floorPreset, flightsOf(stack[i - 1]), i < stack.length - 1 || outside.roof === "terrace"), y = elevations[i] ?? 0; b.root.position.y = y * PX; b.root.userData["bounds"] = b.bounds; b.root.userData["top"] = b.top; all.add(b.root); return { root: b.root, y, layout: l, furnishings: b.furnishings, flights: b.flights }; });
         box3.setFromObject(all); const size = box3.getSize(new THREE.Vector3());
         root = all; center = box3.getCenter(new THREE.Vector3()); radius = size.length() / 2;
       } else {
-        const b = buildLayoutGroup(layout, preset, floorPreset);
+        const b = buildLayoutGroup(layout, preset, floorPreset, [], outside.roof === "terrace");
         ({ root, center, radius } = b);
-        storeys = [{ root, y: 0, layout, furnishings: b.furnishings }];
+        root.userData["bounds"] = b.bounds; root.userData["top"] = b.top;
+        storeys = [{ root, y: 0, layout, furnishings: b.furnishings, flights: b.flights }];
       }
+      // The roof sits on the top storey and rises with it.
+      const crown = storeys.at(-1), edges = crown?.root.userData["bounds"] as { minX: number; minY: number; maxX: number; maxY: number } | undefined;
+      if (crown && edges && crown.layout.walls.length) crown.root.add(buildRoof(outside.roof, edges.minX, edges.minY, edges.maxX, edges.maxY, (crown.root.userData["top"] as number | undefined) ?? WALL_H, crown.flights));
       content = root;
       pivot.add(root);
+      dressOutside();
       applyStage(); applyMode();
       level = Math.min(level, storeys.length - 1);
       const moved = center.clone().sub(focus);
-      focus.copy(center); reach = Math.max(radius, 2); light();
+      focus.copy(center); reach = Math.max(radius, 2); light(); touch(4, true);
       if (refit) fit(framed);
       // Follow the model when its centre shifts, so turning always stays around the house.
       else if (!walking && !tween) { controls.target.add(moved); camera.position.add(moved); }
@@ -949,17 +1048,23 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
       const current = goal ?? camera.position.distanceTo(controls.target);
       goal = THREE.MathUtils.clamp(current * factor, controls.minDistance, controls.maxDistance);
     },
-    resetView() { if (!walking && !tween) fit(false); },
+    resetView() { if (!walking && !tween) fit(false); touch(); },
     steer(forward, turn) { drive.forward = forward; drive.turn = turn; },
+    setOutside(next, show) {
+      const rebuilt = next.roof !== outside.roof;
+      outside = next; exterior = show;
+      if (rebuilt && lastLayout) this.setLayout(...lastLayout); else { dressOutside(); applyMode(); }
+      light();
+    },
     setStage(next) {
       if (next === stage) return;
-      const before = stage; stage = next;
+      const before = stage; stage = next; applyMode();
       if (walking || tween) return;
       if (next === 0) orbitTo(new THREE.Vector3(0, Math.cos(0.07), Math.sin(0.07)));
       else if (before === 0) orbitTo(new THREE.Vector3(0.75, 0.7, 0.85));
     },
-    setAutoRotate(on) { controls.autoRotate = on; },
-    setParallax(x, y) { parallax.x = x; parallax.y = y; },
+    setAutoRotate(on) { controls.autoRotate = on; touch(); },
+    setParallax(x, y) { parallax.x = x; parallax.y = y; touch(); },
     setSun(position, north) { study = position ? { sun: position, north } : null; light(); },
     dispose() {
       cancelAnimationFrame(raf);
@@ -970,6 +1075,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
       canvas.removeEventListener("dblclick", stepIn);
       window.removeEventListener("keydown", keys); window.removeEventListener("keyup", keys);
       if (content) disposeTree(content);
+      disposeTree(outdoor); disposeTree(heavens);
       environmentTarget.dispose();
       disposeTree(ground); disposeTree(yard);
       pmrem.dispose();

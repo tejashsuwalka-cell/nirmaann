@@ -55,11 +55,13 @@ export const FURNITURE_SIZE = {
   desk: { w: 28, d: 22 },
   toilet: { w: 8, d: 14 },
   basin: { w: 16, d: 10 },
+  /** A straight flight: 1 m wide, 3 m long, climbing from its front (+y) to its back (-y). */
+  stairs: { w: 20, d: 60 },
 } as const;
 /** What each furnishing is called on screen. */
 export const FURNITURE_LABEL: Record<keyof typeof FURNITURE_SIZE, string> = {
   sofa: "Sofa", bed: "Bed", plant: "Plant", tv_unit: "TV unit", car: "Car", rug: "Rug", dining: "Dining set", kitchen: "Kitchen counter",
-  wardrobe: "Wardrobe", lamp: "Floor lamp", armchair: "Armchair", coffee_table: "Coffee table", desk: "Desk", toilet: "Toilet", basin: "Wash basin",
+  wardrobe: "Wardrobe", lamp: "Floor lamp", armchair: "Armchair", coffee_table: "Coffee table", desk: "Desk", toilet: "Toilet", basin: "Wash basin", stairs: "Stairs",
 };
 
 export function presetLayout(): Layout {

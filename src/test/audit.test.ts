@@ -37,6 +37,6 @@ describe("compliance audit", () => {
   });
   it("allows an enclosed room with an additional partition", () => {
     const layout = presetLayout();
-    expect(runAudit({ ...layout, walls: [...layout.walls, { ...wall(9), x1: 220, y1: 140, x2: 360, y2: 260 }] }).passed).toBe(true);
+    expect(runAudit({ ...layout, walls: [...layout.walls, { ...wall(9), x1: 400, y1: 140, x2: 400, y2: 240 }] }).passed).toBe(true);
   });
 });

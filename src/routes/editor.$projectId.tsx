@@ -2,7 +2,7 @@ import { ThemeToggle } from "@/components/nirmaan/ThemeToggle";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HouseLoader, LoadingStatus, PageLoader } from "@/components/nirmaan/HouseLoader";
-import { ArrowLeft, BedDouble, Box, Check, ClipboardCheck, DoorOpen, Eraser, Flower2, LayoutGrid, MousePointer2, PencilRuler, RotateCw, Save, Sofa, SquareDashed, Tv, Car, Warehouse, Trash2, Wand2, Undo2, Redo2, Hand, Minus, Plus, Scan, Magnet, Download, Pause, Play, Columns2, Upload, FileDown, Layers, Share2, Spline, Copy, Sun, Armchair, LampFloor, Utensils, CookingPot, Toilet, Droplets, Laptop, Coffee, RectangleHorizontal, Shirt, Shapes, Presentation as PresentationIcon, Footprints } from "lucide-react";
+import { ArrowLeft, BedDouble, Box, Check, ClipboardCheck, DoorOpen, Eraser, Flower2, LayoutGrid, MousePointer2, PencilRuler, RotateCw, Save, Sofa, SquareDashed, Tv, Car, Warehouse, Trash2, Wand2, Undo2, Redo2, Hand, Minus, Plus, Scan, Magnet, Download, Pause, Play, Columns2, Upload, FileDown, Layers, Share2, Spline, Copy, Sun, Armchair, LampFloor, Utensils, CookingPot, Toilet, Droplets, Laptop, Coffee, RectangleHorizontal, Shirt, Shapes, Presentation as PresentationIcon, Footprints, Sparkles, Hammer, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BlueprintCanvas, type Tool } from "@/components/nirmaan/BlueprintCanvas";
@@ -38,6 +38,11 @@ import { isCurved, wallLength } from "@/lib/arcs";
 import { CITIES, MONTHS, midMonthDay, solarPosition } from "@/lib/sun";
 import { EMPTY_PROFILE, profileKey, saveProfile, useProfile, type WorkspaceMode } from "@/lib/profile";
 import { directionName } from "@/lib/orientation";
+import { AiDialog, OutsidePanel, ReportDialog, type HouseReport } from "@/components/nirmaan/HouseTools";
+import { fixHouse } from "@/lib/rules";
+import { describeHouse, programText, programToFloors } from "@/lib/program";
+import { aiBuild } from "@/lib/ai-build.functions";
+import type { Outside } from "@/lib/settings";
 
 export const Route = createFileRoute("/editor/$projectId")({
   ssr: false,
@@ -63,7 +68,7 @@ const TOOLS: { id: Tool; label: string; icon: typeof Sofa }[] = [
 const MORE: { id: Tool; icon: typeof Sofa }[] = [
   { id: "armchair", icon: Armchair }, { id: "coffee_table", icon: Coffee }, { id: "rug", icon: RectangleHorizontal }, { id: "lamp", icon: LampFloor },
   { id: "dining", icon: Utensils }, { id: "kitchen", icon: CookingPot }, { id: "wardrobe", icon: Shirt }, { id: "desk", icon: Laptop },
-  { id: "toilet", icon: Toilet }, { id: "basin", icon: Droplets },
+  { id: "toilet", icon: Toilet }, { id: "basin", icon: Droplets }, { id: "stairs", icon: TrendingUp },
 ];
 
 function Editor() {
@@ -131,6 +136,58 @@ function Editor() {
   const stack = useMemo(() => showAll && allFloors.length > 1 ? allFloors.map(f => f.layout) : undefined, [showAll, floors, active, layout]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef({ name, floors: allFloors, settings }); latest.current = { name, floors: allFloors, settings };
   const dirty = loaded && JSON.stringify({ name, floors: allFloors, settings }) !== saved;
+  // Whole-house changes (AI and auto-fix). One floor changing is a normal Undo step; anything bigger keeps a copy to go back to.
+  const [undoHouse, setUndoHouse] = useState<{ floors: Floor[]; active: number; settings: ProjectSettings } | null>(null);
+  const [report, setReport] = useState<HouseReport | null>(null);
+  const [exterior, setExterior] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiLeft, setAiLeft] = useState<number | null>(null);
+  const build = useServerFn(aiBuild);
+  const applyHouse = (layouts: Layout[], outside?: Partial<Outside>) => {
+    const others = layouts.length === allFloors.length && layouts.every((l, i) => i === active || JSON.stringify(l) === JSON.stringify(allFloors[i]?.layout));
+    const mine = layouts[active];
+    if (others && mine && !outside) { history.update(mine); setUndoHouse(null); setSelected(null); return; }
+    setUndoHouse({ floors: allFloors, active, settings });
+    const next = layouts.map((l, i) => ({ id: allFloors[i]?.id ?? `floor_${Date.now()}_${i}`, name: floorName(i), layout: l }));
+    const at = Math.min(active, next.length - 1), shown = next[at];
+    if (!shown) return;
+    setFloors(next); setActive(at); history.reset(shown.layout); setSelected(null); setTool("select");
+    if (outside) patchSettings({ outside: { ...settings.outside, ...outside } });
+  };
+  const undoHouseChange = () => {
+    const before = undoHouse?.floors[undoHouse.active];
+    if (undoHouse && before) { setFloors(undoHouse.floors); setActive(undoHouse.active); history.reset(before.layout); setSettings(undoHouse.settings); setUndoHouse(null); }
+    else history.back();
+    setSelected(null); setReport(null); toast.success("Changes undone");
+  };
+  /** Check the house against the rules and repair what can be repaired. Quiet runs (before a preview) only speak up when something changed. */
+  const fixPlan = (quiet: boolean) => {
+    if (scanning || !allFloors.some(f => f.layout.walls.length)) { if (!quiet) toast.info("Draw some walls first, then I can check the house."); return; }
+    const result = fixHouse(allFloors.map(f => f.layout), { north: settings.north, roof: settings.outside.roof });
+    if (result.changes.length) applyHouse(result.floors);
+    const next: HouseReport = { title: result.changes.length ? "Plan fixed" : "Plan checked", changes: result.changes, remaining: result.remaining };
+    if (!quiet) setReport(next);
+    else if (result.changes.length) toast.success(`Finished the plan before previewing: ${result.changes.length} fix${result.changes.length > 1 ? "es" : ""}`, { action: { label: "See changes", onClick: () => setReport(next) } });
+  };
+  const preview = (next: "3d" | "split") => { if (mode === "2d") fixPlan(true); setMode(next); };
+  const askAi = async (prompt: string, fresh: boolean) => {
+    if (aiBusy) return;
+    setAiBusy(true);
+    try {
+      const layouts = allFloors.map(f => f.layout), existing = fresh ? null : describeHouse(layouts);
+      const usable = existing && existing.program.floors.some(f => f.rooms.length) ? existing : null;
+      const res = await build({ data: { prompt, ...(usable ? { current: programText({ ...usable.program, roof: settings.outside.roof }) } : {}) } });
+      if (res.remaining !== null) setAiLeft(res.remaining);
+      if (res.error || !res.program) { toast.error(res.error ?? "The AI builder could not finish. Please try again."); return; }
+      const out = programToFloors(res.program, usable ? { ...usable, floors: layouts } : undefined, settings.north);
+      applyHouse(out.floors, { roof: res.program.roof });
+      setAiOpen(false); setMode(m => (m === "2d" ? "split" : m));
+      const rooms = out.floors.reduce((n, l) => n + detectRooms(l).rooms.length, 0);
+      setReport({ title: usable ? "House changed" : "House built", note: res.note || `Drew ${rooms} rooms on ${out.floors.length} floor${out.floors.length > 1 ? "s" : ""}.`, changes: [], remaining: fixHouse(out.floors, { north: settings.north, roof: res.program.roof }).remaining });
+    } catch (e) { toast.error(e instanceof Error && e.message.length < 120 ? e.message : "The AI builder could not finish. Please try again."); }
+    finally { setAiBusy(false); }
+  };
   const switchFloor = (i: number) => { const floor = allFloors[i]; if (scanning || i === active || !floor) return; setFloors(allFloors); setActive(i); history.reset(floor.layout); setSelected(null); setTool("select"); };
   const addFloor = () => { if (scanning) return; const next = [...allFloors, { id: `floor_${Date.now()}`, name: floorName(allFloors.length), layout: { ...emptyLayout(), walls: layout.walls.map(w => ({ ...w })) } }]; setFloors(next); setActive(next.length - 1); const added = next.at(-1); if (added) history.reset(added.layout); setSelected(null); toast.success("New floor added with the walls of the floor below"); };
   const removeFloor = () => { const floor = allFloors[active]; if (scanning || active === 0 || !floor || !confirm(`Delete ${floor.name}?`)) return; const next = allFloors.filter((_, i) => i !== active).map((f, i) => i === 0 ? f : { ...f, name: floorName(i) }); setFloors(next); setActive(active - 1); const below = next[active - 1]; if (below) history.reset(below.layout); setSelected(null); };
@@ -277,12 +334,14 @@ function Editor() {
         <Button variant="ghost" size="sm" aria-label={`Workspace: ${simple ? "Simple" : "Professional"}. Switch`} title={`Switch to the ${simple ? "Professional" : "Simple"} workspace`} onClick={switchWorkspace}>{MODES.find(m => m.id === (simple ? "client" : "pro"))?.short}</Button>
         <Button variant="outline" onClick={save} disabled={saving} aria-label="Save layout">{saving ? <HouseLoader label="Saving" /> : <Save />}<span className="hidden sm:inline">Save</span></Button>
         <Button variant="outline" onClick={() => setShareOpen(true)} aria-label="Share"><Share2 /><span className="hidden sm:inline">Share</span></Button>
-        <Button variant="outline" onClick={() => setPresenting(true)} aria-label="Present" title="Full-screen presentation with room areas and a walk inside"><PresentationIcon /><span className="hidden sm:inline">Present</span></Button>
-        <Button onClick={() => setAudit(runAudit(layout, settings.north))}><ClipboardCheck />Audit</Button>
+        <Button variant="outline" onClick={() => setAiOpen(true)} aria-label="Build with AI" title="Describe a house and have it drawn, or change this one, in your own words"><Sparkles /><span className="hidden sm:inline">AI</span></Button>
+        <Button variant="outline" onClick={() => fixPlan(false)} aria-label="Fix my plan" title="Find unfinished walls, rooms without doors, misplaced furniture and missing stairs, and repair them"><Hammer /><span className="hidden sm:inline">Fix my plan</span></Button>
+        <Button variant="outline" onClick={() => { fixPlan(true); setPresenting(true); }} aria-label="Present" title="Full-screen presentation with room areas and a walk inside"><PresentationIcon /><span className="hidden sm:inline">Present</span></Button>
+        <Button onClick={() => setAudit(runAudit(layout, settings.north))} aria-label="Audit"><ClipboardCheck />Audit</Button>
       </div>
     </header>
     <div className="studio-header flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-      <div className="flex flex-wrap gap-1">{([["2d", "2D Blueprint", PencilRuler], ["3d", "3D Perspective", Box], ["split", "Split view", Columns2]] as const).map(([id, text, Icon]) => <Button key={id} size="sm" variant="ghost" className="relative isolate hover:bg-transparent" aria-pressed={mode === id} onClick={() => setMode(id)}>{mode === id && <Pill group="mode" />}<Icon />{text}</Button>)}</div>
+      <div className="flex flex-wrap gap-1">{([["2d", "2D Blueprint", PencilRuler], ["3d", "3D Perspective", Box], ["split", "Split view", Columns2]] as const).map(([id, text, Icon]) => <Button key={id} size="sm" variant="ghost" className="relative isolate hover:bg-transparent" aria-pressed={mode === id} onClick={() => (id === "2d" ? setMode(id) : preview(id))}>{mode === id && <Pill group="mode" />}<Icon />{text}</Button>)}</div>
       <div className="flex max-w-full flex-wrap items-center gap-1"><div role="group" aria-label="Units" className="mr-1 flex rounded-md border border-border p-0.5">{([["m", "Metres"], ["ft", "Feet & inches"]] as [Units, string][]).map(([u, title]) => <button key={u} type="button" title={title} aria-label={title} aria-pressed={units === u} onClick={() => patchSettings({ units: u })} className={`press relative isolate rounded-[5px] px-2.5 py-1 font-mono text-xs ${units === u ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>{units === u && <Pill group="units" className="rounded-[5px] bg-secondary" />}{u === "m" ? "m" : "ft·in"}</button>)}</div>{mode !== "3d" && <>{!simple && <Button size="icon" variant="ghost" title="Grid snapping" aria-label="Grid snapping" aria-pressed={snapEnabled} className={snapEnabled ? "text-primary" : "text-muted-foreground"} onClick={() => setSnapEnabled(s => !s)}><Magnet /></Button>}<Button size="icon" variant="ghost" aria-label="Zoom out" disabled={zoom <= 0.5} onClick={() => setZoom(z => Math.max(0.5, z - 0.25))}><Minus /></Button><span className="w-12 text-center font-mono text-xs">{Math.round(zoom * 100)}%</span><Button size="icon" variant="ghost" aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom(z => Math.min(3, z + 0.25))}><Plus /></Button><Button size="icon" variant="ghost" aria-label="Reset view" title="Reset view" onClick={() => { setZoom(1); setViewRevision(v => v + 1); }}><Scan /></Button><Button size="icon" variant="ghost" aria-label="Export PNG" title="Export PNG" onClick={exportImage}><Download /></Button></>}</div>
     </div>
     <div className="studio-header flex flex-wrap items-center gap-1 px-4 py-2" aria-label="Floors">
@@ -311,7 +370,7 @@ function Editor() {
         <Button variant="ghost" title="Clear layout" aria-label="Clear" className={`${TOOL_BUTTON} text-destructive`} onClick={() => { if (confirm("Clear this layout? You can undo this.")) { update(emptyLayout()); setSelected(null); } }}><Eraser />Clear</Button>
       </div></nav>
       <section className={`editor-stage relative min-w-0 ${mode === "split" ? "editor-split" : ""}`}>
-        {mode !== "3d" && <div className="min-w-0 p-2 sm:p-6"><div className="relative"><BlueprintCanvas units={units} key={viewRevision} layout={layout} onChange={update} tool={tool} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} snapEnabled={snapEnabled} onNotice={toast.error} ghost={active > 0 && ghostOn ? allFloors[active - 1]?.layout : undefined} /><Compass angle={settings.north} onChange={north => patchSettings({ north })} className="absolute right-2 top-2" /></div><div className="mt-3 flex justify-between border-t border-border pt-3 font-mono text-[10px] text-muted-foreground"><span>PLAN / {String(active).padStart(2, "0")} · {allFloors[active]?.name}</span><span>1 GRID = {formatLength(GRID_SIZE, units, 0)}</span><span>N {Math.round(settings.north)}°</span></div></div>} {mode !== "2d" && <motion.div initial={{ opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={SOFT_SPRING} className="relative min-w-0"><Scene3D ref={scene} layout={layout} stack={stack} storey={active} preset={preset} floorPreset={floorPreset} autoRotate={autoRotate} north={settings.north} sun={sun} controls explore className={mode === "split" ? "split-scene w-full" : "h-[58dvh] min-h-[340px] w-full sm:h-[70dvh] sm:min-h-[380px]"} />{allFloors.length > 1 && <Button className="absolute bottom-4 left-4" variant={showAll ? "default" : "outline"} onClick={() => setShowAll(v => !v)} aria-pressed={showAll}>{showAll ? "All floors" : "This floor only"}</Button>}<Button className="absolute bottom-4 right-4" variant="outline" onClick={() => setAutoRotate(a => !a)} aria-label={autoRotate ? "Pause orbit" : "Start orbit"}>{autoRotate ? <Pause /> : <Play />}{autoRotate ? "Pause" : "Orbit"}</Button></motion.div>}
+        {mode !== "3d" && <div className="min-w-0 p-2 sm:p-6"><div className="relative"><BlueprintCanvas units={units} key={viewRevision} layout={layout} below={allFloors[active - 1]?.layout} onChange={update} tool={tool} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} snapEnabled={snapEnabled} onNotice={toast.error} ghost={active > 0 && ghostOn ? allFloors[active - 1]?.layout : undefined} /><Compass angle={settings.north} onChange={north => patchSettings({ north })} className="absolute right-2 top-2" /></div><div className="mt-3 flex justify-between border-t border-border pt-3 font-mono text-[10px] text-muted-foreground"><span>PLAN / {String(active).padStart(2, "0")} · {allFloors[active]?.name}</span><span>1 GRID = {formatLength(GRID_SIZE, units, 0)}</span><span>N {Math.round(settings.north)}°</span></div></div>} {mode !== "2d" && <motion.div initial={{ opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={SOFT_SPRING} className="relative min-w-0"><Scene3D ref={scene} layout={layout} stack={stack} storey={active} preset={preset} floorPreset={floorPreset} autoRotate={autoRotate} north={settings.north} sun={sun} outside={settings.outside} exterior={exterior} controls explore className={mode === "split" ? "split-scene w-full" : "h-[58dvh] min-h-[340px] w-full sm:h-[70dvh] sm:min-h-[380px]"} />{allFloors.length > 1 && <Button className="absolute bottom-4 left-4" variant={showAll ? "default" : "outline"} onClick={() => setShowAll(v => !v)} aria-pressed={showAll}>{showAll ? "All floors" : "This floor only"}</Button>}<Button className="absolute bottom-4 right-4" variant="outline" onClick={() => setAutoRotate(a => !a)} aria-label={autoRotate ? "Pause orbit" : "Start orbit"}>{autoRotate ? <Pause /> : <Play />}{autoRotate ? "Pause" : "Orbit"}</Button></motion.div>}
       </section>
       <aside className="studio-panel space-y-5 p-5">
         <AnimatePresence mode="wait" initial={false}><motion.div key={`${selected ?? "overview"}-${mode === "3d" ? "3d" : "plan"}`} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10, transition: { duration: 0.12 } }} transition={SPRING} className="space-y-5">
@@ -326,6 +385,7 @@ function Editor() {
             <p className="font-mono text-[10px] leading-relaxed text-muted-foreground">{sun.elevation > 0 ? `SUN IN THE ${directionName(sun.azimuth).toUpperCase()} · ${Math.round(sun.elevation)}° HIGH` : "SUN BELOW THE HORIZON"}</p>
           </>}
         </div>}
+        {mode !== "2d" && <div className="border-b border-border pb-5"><OutsidePanel value={settings.outside} onChange={outside => { patchSettings({ outside }); if (outside.roof !== settings.outside.roof || outside.scenery !== settings.outside.scenery || outside.front !== settings.outside.front) setExterior(true); if (outside.roof === "terrace" && settings.outside.roof !== "terrace") toast.info("An open terrace needs stairs — press Fix my plan to add them."); }} exterior={exterior} onExterior={setExterior} /></div>}
         {mode !== "2d" && <div className="space-y-2"><h3 className="text-xs text-muted-foreground">Wall finish</h3>{(Object.keys(MATERIAL_PRESETS) as MaterialPreset[]).map(k => <Button key={k} variant={preset === k ? "secondary" : "outline"} className="w-full justify-start" onClick={() => setPreset(k)}>{MATERIAL_PRESETS[k].label}</Button>)}<h3 className="pt-3 text-xs text-muted-foreground">Floor finish</h3>{(Object.keys(FLOOR_PRESETS) as FloorPreset[]).map(k => <Button key={k} variant={floorPreset === k ? "secondary" : "outline"} className="w-full justify-start" onClick={() => setFloorPreset(k)}>{FLOOR_PRESETS[k].label}</Button>)}</div>} {mode !== "3d" && <>
           {selWall && <>
             <LengthField units={units} label={isCurved(selWall) ? "Span" : "Length"} value={Math.hypot(selWall.x2-selWall.x1,selWall.y2-selWall.y1)/GRID_SIZE} min={0.25} max={36} onChange={v => { const a = Math.atan2(selWall.y2-selWall.y1,selWall.x2-selWall.x1); update(editWall(layout, selWall.id, { x2: selWall.x1+Math.cos(a)*v*GRID_SIZE, y2: selWall.y1+Math.sin(a)*v*GRID_SIZE })); }} />
@@ -352,7 +412,9 @@ function Editor() {
       </aside>
     </main>{scanning && <div className="absolute inset-0 z-10 flex items-start justify-center bg-background/90 pt-20"><LoadingStatus label="Reading blueprint" /></div>}</div>
     <AuditDrawer result={audit} onClose={() => setAudit(null)} />
-    {presenting && <Presentation name={name || "Untitled Project"} floors={allFloors} settings={settings} units={units} business={profile?.business_name} logo={profile?.logo} onClose={() => setPresenting(false)} />}
+    <AiDialog open={aiOpen} onOpenChange={setAiOpen} busy={aiBusy} left={aiLeft} hasHouse={allFloors.some(f => f.layout.walls.length > 0)} canEdit={!!describeHouse(allFloors.map(f => f.layout))?.program.floors.some(f => f.rooms.length)} onSubmit={askAi} />
+    <ReportDialog report={report} onClose={() => setReport(null)} onUndo={undoHouseChange} />
+    {presenting && <Presentation name={name || "Untitled Project"} floors={allFloors} settings={settings} onOutside={outside => patchSettings({ outside })} units={units} business={profile?.business_name} logo={profile?.logo} onClose={() => setPresenting(false)} />}
     <Dialog open={shareOpen} onOpenChange={setShareOpen}><DialogContent className="sm:max-w-md">
       <DialogHeader><DialogTitle className="font-display text-3xl font-medium">Share with a client</DialogTitle><DialogDescription>Anyone with the link can look around this plan in 2D and 3D on their phone or computer. They cannot change it and need no account.</DialogDescription></DialogHeader>
       {shareToken ? <div className="space-y-4">

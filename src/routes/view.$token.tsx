@@ -17,6 +17,7 @@ import { getSharedProject } from "@/lib/projects";
 import { floorName, type Floor } from "@/lib/floors";
 import { normalizeSettings } from "@/lib/settings";
 import type { Units } from "@/lib/units";
+import { fixHouse } from "@/lib/rules";
 
 export const Route = createFileRoute("/view/$token")({
   ssr: false,
@@ -41,7 +42,13 @@ function SharedView() {
   const [units, setUnits] = useState<Units | null>(null);
   const [presenting, setPresenting] = useState(false);
   const scene = useRef<SceneHandle>(null);
-  const floors = useMemo<Floor[]>(() => data ? [{ id: "ground", name: floorName(0), layout: { walls: data.walls ?? [], doors: data.doors ?? [], windows: data.windows ?? [], furniture: data.furniture ?? [] } }, ...(data.floors ?? [])] : [], [data]);
+  // Visitors always see a finished house: the rules repair what they can for this viewing only; the owner's saved drawing is untouched.
+  const floors = useMemo<Floor[]>(() => {
+    if (!data) return [];
+    const saved: Floor[] = [{ id: "ground", name: floorName(0), layout: { walls: data.walls ?? [], doors: data.doors ?? [], windows: data.windows ?? [], furniture: data.furniture ?? [] } }, ...(data.floors ?? [])];
+    const st = normalizeSettings(data.settings), fixed = fixHouse(saved.map(f => f.layout), { north: st.north, roof: st.outside.roof }).floors;
+    return saved.map((f, i) => ({ ...f, layout: fixed[i] ?? f.layout }));
+  }, [data]);
   const stack = useMemo(() => showAll && floors.length > 1 ? floors.map(f => f.layout) : undefined, [showAll, floors]);
 
   if (isLoading) return <PageLoader label="Opening shared plan" />;
@@ -69,7 +76,7 @@ function SharedView() {
         <div className="mt-4 grid gap-5 lg:grid-cols-2">
           <Reveal delay={0.05} className="studio-surface overflow-hidden rounded-md">
             <h2 className="flex items-center gap-2 border-b border-border px-4 py-3 font-mono text-xs text-muted-foreground"><Box className="size-4" />3D · DRAG TO TURN · DOUBLE-CLICK A FLOOR TO WALK IN</h2>
-            <div id="shared-model" className="relative"><Scene3D ref={scene} layout={floor.layout} stack={stack} storey={active} preset="oak" autoRotate={orbit} north={settings.north} controls explore className="h-[52dvh] min-h-[340px] w-full" />
+            <div id="shared-model" className="relative"><Scene3D ref={scene} layout={floor.layout} stack={stack} storey={active} preset="oak" autoRotate={orbit} north={settings.north} outside={settings.outside} exterior controls explore className="h-[52dvh] min-h-[340px] w-full" />
               {floors.length > 1 && <Button className="absolute bottom-3 left-3" size="sm" variant={showAll ? "default" : "outline"} aria-pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? "All floors" : "This floor only"}</Button>}
               <Button className="absolute bottom-3 right-3" size="sm" variant="outline" onClick={() => setOrbit(o => !o)} aria-label={orbit ? "Pause orbit" : "Start orbit"}>{orbit ? <Pause /> : <Play />}{orbit ? "Pause" : "Orbit"}</Button>
             </div>

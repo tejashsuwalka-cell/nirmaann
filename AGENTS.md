@@ -56,4 +56,6 @@ use the editor.
 - Import validates openings with openingPosition; 3D scale derives from GRID_SIZE and stack elevations clear actual wall heights via storey-geometry.ts.
 - Zoomable 3D viewers own touch gestures; editor tools stay sticky.
 - 3D detail is procedural (no model downloads); scans call `@lovable.dev/ai-gateway`; rooms and walk collisions live in pure src/lib/rooms.ts.
+- House rules are pure src/lib/rules.ts (`checkHouse`/`fixHouse`) shared by Audit, canvas, AI and the shared page; AI exchanges only the room list in src/lib/program.ts to keep answers small.
+- `settings.outside` (roof, front, garden, scenery) is built in src/lib/outdoor3d.ts; the viewer draws on demand, so new viewer setters must call `touch`.
 <!-- AGENT-MEMORY:END -->

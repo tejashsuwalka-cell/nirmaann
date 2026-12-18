@@ -14,6 +14,7 @@ import { doorMirror } from "@/lib/door-geometry";
 import { planSymbol } from "@/lib/furniture-symbols";
 import { detectRooms } from "@/lib/rooms";
 import { formatArea } from "@/lib/units";
+import { settleFurniture } from "@/lib/rules";
 
 export type Tool = "select" | "pan" | "wall" | "sketch" | "door" | "window" | FurnitureType;
 
@@ -28,6 +29,8 @@ interface Props {
   snapEnabled: boolean;
   onNotice: (message: string) => void;
   ghost?: Layout | undefined;
+  /** The floor underneath, whose stairs come up through this one. */
+  below?: Layout | undefined;
   units?: Units | undefined;
 }
 
@@ -107,7 +110,7 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.fillStyle = color; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, x, y + 0.5);
 }
 
-export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedId, onSelect, zoom, onZoom, snapEnabled, onNotice, ghost, units = "m" }: Props) {
+export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedId, onSelect, zoom, onZoom, snapEnabled, onNotice, ghost, below, units = "m" }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [draft, setDraft] = useState<Layout | null>(null);
   const layout = draft ?? savedLayout;
@@ -143,6 +146,14 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
     if (ghost) {
       ctx.save(); ctx.globalAlpha = 0.35; ctx.setLineDash([6, 5]); ctx.strokeStyle = C.swing;
       for (const w of ghost.walls) { ctx.lineWidth = w.thickness * 0.6; trace(ctx, wallPoints(w)); ctx.stroke(); }
+      ctx.restore();
+    }
+    // The opening where the stairs from the floor below arrive.
+    for (const f of below?.furniture ?? []) if (f.type === "stairs") {
+      const { w, d } = FURNITURE_SIZE.stairs;
+      ctx.save(); ctx.translate(f.x, f.y); ctx.rotate((f.rotation * Math.PI) / 180); ctx.scale(f.scale, f.scale);
+      ctx.setLineDash([4, 3]); ctx.strokeStyle = C.swing; ctx.lineWidth = 1.5; ctx.strokeRect(-w / 2, -d / 2, w, d);
+      ctx.beginPath(); ctx.moveTo(-w / 2, -d / 2); ctx.lineTo(w / 2, d / 2); ctx.moveTo(w / 2, -d / 2); ctx.lineTo(-w / 2, d / 2); ctx.stroke();
       ctx.restore();
     }
     ctx.lineCap = "butt"; ctx.lineJoin = "round";
@@ -212,7 +223,7 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
     if (hover && tool !== "select" && tool !== "pan" && tool !== "sketch") {
       ctx.beginPath(); ctx.arc(hover.x, hover.y, 4, 0, Math.PI * 2); ctx.fillStyle = C.preview; ctx.fill();
     }
-  }, [layout, selectedId, tool, start, hover, zoom, pan, ghost, theme, units]);
+  }, [layout, selectedId, tool, start, hover, zoom, pan, ghost, below, theme, units]);
 
   // Freehand sketching draws on its own layer, so only the stroke moves while it settles into shape.
   const inkRef = useRef<HTMLCanvasElement>(null);
@@ -308,7 +319,10 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
       else onChange({ ...layout, windows: [...layout.windows, { id, ...position, width, height: 26, sillHeight: 18 }] });
       onSelect(id); return;
     }
-    const f: FurnitureItem = { id: uid(tool), type: tool, x: p.x, y: p.y, rotation: 0, scale: 1 };
+    // Furniture must stand on clear floor inside the house: it moves to the nearest such place, or is refused.
+    const wanted: FurnitureItem = { id: uid(tool), type: tool, x: p.x, y: p.y, rotation: 0, scale: 1 }, f = settleFurniture(layout, wanted);
+    if (!f) { onNotice("There is no clear floor for this here — furniture can't sit on a wall or outside the house."); return; }
+    if (f.x !== wanted.x || f.y !== wanted.y) onNotice("Moved to the nearest clear floor — furniture can't sit on a wall, on other furniture or outside the house.");
     onChange({ ...layout, furniture: [...layout.furniture, f] }); onSelect(f.id);
   };
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -350,7 +364,16 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
   const finish = (e: React.PointerEvent<HTMLCanvasElement>, cancel = false) => {
     const s = sketch.current;
     if (s && !s.settling) { if (cancel) { window.clearTimeout(s.hold); sketch.current = null; ink(null); } else settle(); }
-    if (draftRef.current && !cancel) onChange(draftRef.current);
+    if (draftRef.current && !cancel) {
+      let next = draftRef.current;
+      const moved = next.furniture.find(f => f.id === drag.current?.id);
+      if (moved) {
+        const placed = settleFurniture(next, moved);
+        if (!placed) { onNotice("There is no clear floor for this there, so it stays where it was."); next = savedLayout; }
+        else if (placed !== moved) { onNotice("Moved to the nearest clear floor — furniture can't sit on a wall, on other furniture or outside the house."); next = { ...next, furniture: next.furniture.map(f => (f.id === placed.id ? placed : f)) }; }
+      }
+      if (next !== savedLayout) onChange(next);
+    }
     draftRef.current = null; setDraft(null); drag.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };

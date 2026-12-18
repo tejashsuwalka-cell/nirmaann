@@ -66,7 +66,7 @@ describe("plot direction", () => {
     expect(south.score).toBe(north.score);
     expect(south.suggestions.join(" ")).toContain("faces South"); expect(north.suggestions.join(" ")).toContain("faces North");
   });
-  it("falls back to safe project settings", () => { expect(normalizeSettings(null)).toEqual({ units: "m", north: 0, city: "Kota", latitude: 25.2 }); expect(normalizeSettings({ units: "ft", north: 370 }).north).toBe(10); });
+  it("falls back to safe project settings", () => { expect(normalizeSettings(null)).toEqual({ units: "m", north: 0, city: "Kota", latitude: 25.2, outside: { roof: "flat", scenery: "studio", garden: "none", trees: "none", road: false, front: "plain" } }); expect(normalizeSettings({ units: "ft", north: 370 }).north).toBe(10); });
 });
 
 describe("blueprint sheet", () => {

@@ -12,11 +12,16 @@ import { detectRooms } from "@/lib/rooms";
 import { formatArea, type Units } from "@/lib/units";
 import { midMonthDay, solarPosition } from "@/lib/sun";
 import { directionName } from "@/lib/orientation";
+import { OutsidePanel } from "./HouseTools";
+import type { Outside } from "@/lib/settings";
 
-interface Props { name: string; floors: Floor[]; settings: ProjectSettings; units: Units; business?: string | undefined; logo?: string | null | undefined; onClose: () => void }
+interface Props { name: string; floors: Floor[]; settings: ProjectSettings; units: Units; business?: string | undefined; logo?: string | null | undefined; /** Save a change to the roof or surroundings; without it the change lasts for this viewing only. */ onOutside?: ((outside: Outside) => void) | undefined; onClose: () => void }
 
 /** A full-screen briefing of the project: the model, its room schedule with areas, daylight, and a walk into any room. */
-export function Presentation({ name, floors, settings, units, business, logo, onClose }: Props) {
+export function Presentation({ name, floors, settings, units, business, logo, onOutside, onClose }: Props) {
+  const [exterior, setExterior] = useState(true);
+  const [local, setLocal] = useState(settings.outside);
+  const outside = onOutside ? settings.outside : local;
   const [active, setActive] = useState(0);
   const [orbit, setOrbit] = useState(true);
   const [walking, setWalking] = useState(false);
@@ -49,7 +54,7 @@ export function Presentation({ name, floors, settings, units, business, logo, on
     </header>
     <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="presentation-stage relative min-h-0">
-        <Scene3D ref={scene} layout={floor.layout} stack={stack} storey={active} preset="oak" autoRotate={orbit} north={settings.north} sun={sun} controls explore onWalk={setWalking} className="h-[56dvh] min-h-[330px] w-full lg:h-full" />
+        <Scene3D ref={scene} layout={floor.layout} stack={stack} storey={active} preset="oak" autoRotate={orbit} north={settings.north} sun={sun} outside={outside} exterior={exterior} controls explore onWalk={setWalking} className="h-[56dvh] min-h-[330px] w-full lg:h-full" />
         {!walking && <Button className="absolute bottom-3 right-3" size="sm" variant="outline" onClick={() => setOrbit(o => !o)} aria-label={orbit ? "Pause orbit" : "Start orbit"}>{orbit ? <Pause /> : <Play />}{orbit ? "Pause" : "Orbit"}</Button>}
       </div>
       <aside className="space-y-6 border-t border-border p-4 sm:p-6 lg:overflow-y-auto lg:border-l lg:border-t-0">
@@ -63,6 +68,7 @@ export function Presentation({ name, floors, settings, units, business, logo, on
             </button>
           </motion.li>)}</ol> : <p className="py-4 text-sm text-muted-foreground">No closed rooms on this floor yet. Rooms appear once their walls meet all the way round.</p>}
         </section>
+        <OutsidePanel value={outside} onChange={next => (onOutside ? onOutside(next) : setLocal(next))} exterior={exterior} onExterior={setExterior} />
         <section className="space-y-3">
           <label className="flex items-center justify-between gap-3 text-sm"><span className="flex items-center gap-2"><Sun className="size-4 text-primary" />Daylight study</span><Switch checked={daylight} onCheckedChange={setDaylight} aria-label="Daylight study" /></label>
           {daylight && sun && <><div className="flex justify-between text-xs text-muted-foreground"><span>Time of day</span><span className="font-mono text-foreground">{String(Math.floor(hour)).padStart(2, "0")}:{hour % 1 ? "30" : "00"}</span></div><Slider aria-label="Time of day" min={5} max={19} step={0.5} value={[hour]} onValueChange={v => setHour(v[0] ?? hour)} /><p className="font-mono text-[10px] text-muted-foreground">{sun.elevation > 0 ? `SUN IN THE ${directionName(sun.azimuth).toUpperCase()} · ${Math.round(sun.elevation)}° HIGH` : "SUN BELOW THE HORIZON"}{settings.city ? ` · ${settings.city.toUpperCase()}` : ""}</p></>}

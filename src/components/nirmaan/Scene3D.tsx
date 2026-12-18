@@ -4,6 +4,7 @@ import { createViewer, type FloorPreset, type MaterialPreset, type Stage, type V
 import { LoadingStatus } from "./HouseLoader";
 import { Compass } from "./Compass";
 import type { SunPosition } from "@/lib/sun";
+import { DEFAULT_OUTSIDE, type Outside } from "@/lib/settings";
 import { ArrowDown, ArrowUp, CornerUpLeft, CornerUpRight, Footprints, Minus, Plus, Scan, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnimatePresence, motion } from "motion/react";
@@ -12,12 +13,12 @@ import { Pill, SPRING } from "./Motion";
 /** What a parent can ask the 3D view to do. */
 export interface SceneHandle { /** Step inside at a plan point (canvas px); without one, the largest room. */ walk: (at?: { x: number; y: number } | null, storey?: number) => void; exit: () => void }
 
-interface Props { layout: Layout; preset: MaterialPreset; floorPreset?: FloorPreset; autoRotate: boolean; stack?: Layout[] | undefined; parallax?: boolean; enableZoom?: boolean; className?: string; /** Show a compass that turns with the camera; the number is where north sits on the plan. */ north?: number | undefined; /** Light the model from this sun position instead of the studio light. */ sun?: SunPosition | null | undefined; /** Show zoom and reset buttons over the model. */ controls?: boolean; /** Let people walk inside and step through plan, structure and furnished stages. */ explore?: boolean; /** Which floor of a stacked building a walk starts on. */ storey?: number; /** Set the building stage from outside (for example from scrolling); hides the stage buttons. */ stage?: Stage | undefined; onWalk?: ((walking: boolean) => void) | undefined; ref?: Ref<SceneHandle> }
+interface Props { layout: Layout; preset: MaterialPreset; floorPreset?: FloorPreset; autoRotate: boolean; stack?: Layout[] | undefined; parallax?: boolean; enableZoom?: boolean; className?: string; /** Show a compass that turns with the camera; the number is where north sits on the plan. */ north?: number | undefined; /** Light the model from this sun position instead of the studio light. */ sun?: SunPosition | null | undefined; /** Show zoom and reset buttons over the model. */ controls?: boolean; /** Let people walk inside and step through plan, structure and furnished stages. */ explore?: boolean; /** Which floor of a stacked building a walk starts on. */ storey?: number; /** Set the building stage from outside (for example from scrolling); hides the stage buttons. */ stage?: Stage | undefined; onWalk?: ((walking: boolean) => void) | undefined; /** Roof, front, garden, road, trees and scenery around the house. */ outside?: Outside | undefined; /** Show the house finished from outside, roof on. Off keeps it open from above. */ exterior?: boolean | undefined; ref?: Ref<SceneHandle> }
 
 const STAGES: [Stage, string][] = [[0, "Plan"], [1, "Structure"], [2, "Furnished"]];
 const PAD: [string, typeof ArrowUp, number, number][] = [["Turn left", CornerUpLeft, 0, -1], ["Walk forward", ArrowUp, 1, 0], ["Walk back", ArrowDown, -1, 0], ["Turn right", CornerUpRight, 0, 1]];
 
-export function Scene3D({ layout, preset, floorPreset = "oak", autoRotate, stack, parallax, enableZoom, className, north, sun, controls, explore, storey = 0, stage: stageProp, onWalk, ref: handle }: Props) {
+export function Scene3D({ layout, preset, floorPreset = "oak", autoRotate, stack, parallax, enableZoom, className, north, sun, controls, explore, storey = 0, stage: stageProp, onWalk, outside = DEFAULT_OUTSIDE, exterior = false, ref: handle }: Props) {
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
   const [walking, setWalking] = useState(false);
@@ -52,6 +53,9 @@ export function Scene3D({ layout, preset, floorPreset = "oak", autoRotate, stack
 
   const stacked = !!stack;
   useEffect(() => { fitted.current = false; }, [stacked]);
+  const outsideKey = JSON.stringify(outside);
+  // Set before the model is built, so the roof and stair openings are right the first time.
+  useEffect(() => { try { viewer.current?.setOutside(outside, exterior); } catch { setError(true); } }, [outsideKey, exterior]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     try {
       viewer.current?.setLayout(layout, preset, !fitted.current, floorPreset, stack);

@@ -63,3 +63,14 @@
 - [x] Plan → Structure → Furnished stages with a rising intro; full-screen presentation with room schedule and daylight.
 - [x] Scroll-to-build section on the front page.
 - [ ] Not built yet: renaming rooms, wall art and curtains, animated airflow/daylight overlays, live multi-cursor drafting.
+
+# AI building, house rules and realistic preview
+- [x] House rules and auto-fix with tests; placement limits while drawing; Audit lists the same flaws.
+- [x] Stairs item in 2D, sheet and 3D; roofs: flat, open terrace, sloped, hip, thatched hut.
+- [x] Scenery: studio, sunrise, midday, sunset, night, beach, garden, hills.
+- [x] Outside the house: four garden types, road, trees.
+- [x] House front designs: porch with columns, covered veranda, modern canopy and slats.
+- [x] Build with AI and Edit with AI (room-list answers, 20 requests a day).
+- [x] Health check: database healthy; project access rules sped up; 3D draws only on change, shadows only when the model or light changes, trees and flowers drawn in single batches.
+- [x] Checked in the browser on desktop; AI dialog on phone width; 92 tests pass.
+- [ ] Not checked: climbing stairs to the upper floor on foot, the shared link page with the new options, AI Edit on an existing house in the browser.
