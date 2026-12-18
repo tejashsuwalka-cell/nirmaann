@@ -311,7 +311,8 @@ html:has(.front-page) { scroll-behavior: smooth; }
 @media (max-width: 639.98px) {
   .editor-grid { display: flex; flex-direction: column; }
   .editor-tools { position: sticky; top: 0; z-index: 20; border-right: 0; border-bottom: 1px solid var(--border); }
-  .editor-toolbar { position: static; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; padding: 4px 6px; }
+  .editor-toolbar { position: static; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 1px; padding: 4px; }
+  .editor-toolbar > button { font-size: 8px; }
 }
 
 .editor-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
@@ -337,3 +338,10 @@ html:has(.front-page) { scroll-behavior: smooth; }
 .compass { filter: drop-shadow(0 4px 10px color-mix(in oklab, var(--foreground) 14%, transparent)); }
 .compass svg g { transform-box: view-box; transform-origin: 0 0; transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1); }
 .compass:active svg g, .compass[data-live] svg g { transition: none; }
+
+/* Front-page build story: only the step being built shows its description, the others stay as quiet headings. */
+.build-step { opacity: 0.45; transition: opacity 500ms ease; }
+.build-step[data-active="true"] { opacity: 1; }
+.build-step-text { display: grid; grid-template-rows: 0fr; overflow: hidden; margin-top: 0; transition: grid-template-rows 500ms cubic-bezier(0.16, 1, 0.3, 1), margin-top 500ms ease; }
+.build-step-text > span { min-height: 0; overflow: hidden; }
+.build-step[data-active="true"] .build-step-text { grid-template-rows: 1fr; margin-top: 0.4rem; }

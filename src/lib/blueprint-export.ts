@@ -3,6 +3,8 @@ import { FURNITURE_SIZE, GRID_SIZE, nearestWall } from "./geometry";
 import { isCurved, wallLength, wallMid, wallPoints } from "./arcs";
 import { formatArea, formatLength, type Units } from "./units";
 import { doorMirror } from "./door-geometry";
+import { planSymbol } from "./furniture-symbols";
+import { detectRooms } from "./rooms";
 
 export interface BlueprintColors { paper: string; ink: string; faint: string }
 export interface BlueprintBrand { name?: string | undefined; registration?: string | undefined; phone?: string | undefined; logo?: string | null | undefined }
@@ -57,13 +59,17 @@ export function blueprintSvg(layout: Layout, meta: BlueprintMeta, c: BlueprintCo
   layout.windows.forEach(w => opening(w, "window"));
   layout.doors.forEach(d => opening(d, "door"));
   // Furnishings and cars as plain line symbols, matching the plan on screen.
-  for (const f of layout.furniture) {
+  const plan = detectRooms(layout);
+  for (const room of plan.rooms) out.push(`<text data-room="${room.id}" x="${tx(room.x)}" y="${ty(room.y) - 3}" fill="${c.ink}" font-size="8.5" text-anchor="middle" ${mono}>${esc(room.name.toUpperCase())}</text><text x="${tx(room.x)}" y="${ty(room.y) + 8}" fill="${c.ink}" font-size="8.5" text-anchor="middle" ${mono}>${esc(formatArea(room.area, units))}</text>`);
+  for (const f of [...layout.furniture].sort((a, b) => Number(b.type === "rug") - Number(a.type === "rug"))) {
     const size = FURNITURE_SIZE[f.type];
     if (!size) continue;
     const { w, d } = size;
     const r = (x: number, y: number, ww: number, hh: number, rx = 2) => `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" rx="${rx}" fill="${c.paper}" stroke="${c.ink}" stroke-width="0.8"/>`;
     const cw = (w - 10) / 3;
-    const body = f.type === "sofa" ? r(-w / 2, -d / 2, w, d, 3) + r(-w / 2, -d / 2, w, 5, 1) + [0, 1, 2].map(i => r(-w / 2 + 5 + i * cw, -d / 2 + 5, cw, d - 6.5)).join("")
+    const symbol = planSymbol(f.type);
+    const body = symbol ? symbol.map(p => p.kind === "rect" ? `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="${p.r}" fill="${p.tone === "dark" ? c.ink : c.paper}" stroke="${c.ink}" stroke-width="${p.tone === "dark" ? 0 : 0.8}"/>` : `<circle cx="${p.x}" cy="${p.y}" r="${p.r}" fill="${p.tone === "dark" ? c.ink : c.paper}" stroke="${c.ink}" stroke-width="0.8"/>`).join("")
+      : f.type === "sofa" ? r(-w / 2, -d / 2, w, d, 3) + r(-w / 2, -d / 2, w, 5, 1) + [0, 1, 2].map(i => r(-w / 2 + 5 + i * cw, -d / 2 + 5, cw, d - 6.5)).join("")
       : f.type === "bed" ? r(-w / 2, -d / 2, w, d) + r(-w / 2 + 3, -d / 2 + 5, w / 2 - 5, 7) + r(2, -d / 2 + 5, w / 2 - 5, 7) + `<line x1="${-w / 2}" y1="${-d / 2 + 16}" x2="${w / 2}" y2="${-d / 2 + 16}" stroke="${c.ink}" stroke-width="0.8"/>`
       : f.type === "plant" ? `<circle r="${w / 2}" fill="${c.paper}" stroke="${c.ink}" stroke-width="0.8"/><circle r="${w / 5}" fill="none" stroke="${c.ink}" stroke-width="0.8"/>`
       : f.type === "car" ? r(-w / 2, -d / 2, w, d, 9) + r(-w / 2 + 18, -d / 2 + 4, 42, d - 8, 5) + r(-w / 2 + 28, -d / 2 + 6, 22, d - 12, 3)
@@ -75,7 +81,7 @@ export function blueprintSvg(layout: Layout, meta: BlueprintMeta, c: BlueprintCo
   out.push(`<rect x="10" y="${by}" width="${W - 20}" height="70" fill="none" stroke="${c.ink}" stroke-width="1.5"/>`);
   out.push(`<text x="24" y="${by + 26}" fill="${c.ink}" font-size="18" font-family="Georgia, serif">${esc(meta.title)}</text>`);
   out.push(`<text x="24" y="${by + 46}" fill="${c.ink}" font-size="10" ${mono}>${esc(meta.floor.toUpperCase())} · SCALE 1 GRID = ${esc(formatLength(GRID_SIZE, units, 0))}</text>`);
-  out.push(`<text x="24" y="${by + 64}" fill="${c.ink}" font-size="10" ${mono}>ENVELOPE ${esc(formatArea(area, units))} · ${esc(meta.date)}</text>`);
+  out.push(`<text x="24" y="${by + 64}" fill="${c.ink}" font-size="10" ${mono}>ENVELOPE ${esc(formatArea(area, units))}${plan.rooms.length ? ` · CLEAR FLOOR ${esc(formatArea(plan.area, units))}` : ""} · ${esc(meta.date)}</text>`);
   // North arrow, turned with the plot.
   out.push(`<g transform="translate(${W - 44} ${by + 36}) rotate(${meta.north ?? 0})"><path d="M0 -20 L7 10 L0 5 L-7 10 Z" fill="${c.ink}"/><text x="0" y="-23" fill="${c.ink}" font-size="11" text-anchor="middle" ${mono}>N</text></g>`);
   const brand = meta.brand, bx = W - 84;

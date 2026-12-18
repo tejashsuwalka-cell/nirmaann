@@ -2,17 +2,20 @@ import { ThemeToggle } from "@/components/nirmaan/ThemeToggle";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HouseLoader, LoadingStatus, PageLoader } from "@/components/nirmaan/HouseLoader";
-import { ArrowLeft, BedDouble, Box, Check, ClipboardCheck, DoorOpen, Eraser, Flower2, LayoutGrid, MousePointer2, PencilRuler, RotateCw, Save, Sofa, SquareDashed, Tv, Car, Warehouse, Trash2, Wand2, Undo2, Redo2, Hand, Minus, Plus, Scan, Magnet, Download, Pause, Play, Columns2, Upload, FileDown, Layers, Share2, Spline, Copy, Sun } from "lucide-react";
+import { ArrowLeft, BedDouble, Box, Check, ClipboardCheck, DoorOpen, Eraser, Flower2, LayoutGrid, MousePointer2, PencilRuler, RotateCw, Save, Sofa, SquareDashed, Tv, Car, Warehouse, Trash2, Wand2, Undo2, Redo2, Hand, Minus, Plus, Scan, Magnet, Download, Pause, Play, Columns2, Upload, FileDown, Layers, Share2, Spline, Copy, Sun, Armchair, LampFloor, Utensils, CookingPot, Toilet, Droplets, Laptop, Coffee, RectangleHorizontal, Shirt, Shapes, Presentation as PresentationIcon, Footprints } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BlueprintCanvas, type Tool } from "@/components/nirmaan/BlueprintCanvas";
-import { Scene3D } from "@/components/nirmaan/Scene3D";
+import { Scene3D, type SceneHandle } from "@/components/nirmaan/Scene3D";
+import { Presentation } from "@/components/nirmaan/Presentation";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { detectRooms } from "@/lib/rooms";
 import { AuditDrawer } from "@/components/nirmaan/AuditDrawer";
 import { useAuth } from "@/hooks/useAuth";
 import { useLayoutHistory } from "@/hooks/useLayoutHistory";
 import { getProject, saveProject, setSharing } from "@/lib/projects";
 import { emptyLayout, type Layout } from "@/lib/layout-types";
-import { presetLayout, GRID_SIZE, DOOR_WIDTH, GARAGE_WIDTH } from "@/lib/geometry";
+import { presetLayout, GRID_SIZE, DOOR_WIDTH, GARAGE_WIDTH, FURNITURE_LABEL } from "@/lib/geometry";
 import { editWall, openingPosition, removeItem } from "@/lib/editing";
 import { runAudit, type AuditResult } from "@/lib/audit";
 import { FLOOR_PRESETS, MATERIAL_PRESETS, type FloorPreset, type MaterialPreset } from "@/lib/scene3d";
@@ -30,7 +33,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DEFAULT_SETTINGS, normalizeSettings, type ProjectSettings } from "@/lib/settings";
-import { formatLength, formatMetres, parseLength, type Units } from "@/lib/units";
+import { formatArea, formatLength, formatMetres, parseLength, type Units } from "@/lib/units";
 import { isCurved, wallLength } from "@/lib/arcs";
 import { CITIES, MONTHS, midMonthDay, solarPosition } from "@/lib/sun";
 import { EMPTY_PROFILE, profileKey, saveProfile, useProfile, type WorkspaceMode } from "@/lib/profile";
@@ -55,6 +58,12 @@ const TOOLS: { id: Tool; label: string; icon: typeof Sofa }[] = [
   { id: "wall", label: "Wall", icon: SquareDashed }, { id: "sketch", label: "Sketch", icon: Spline }, { id: "door", label: "Door", icon: DoorOpen },
   { id: "window", label: "Window", icon: LayoutGrid }, { id: "sofa", label: "Sofa", icon: Sofa },
   { id: "bed", label: "Bed", icon: BedDouble }, { id: "plant", label: "Plant", icon: Flower2 }, { id: "tv_unit", label: "TV unit", icon: Tv }, { id: "car", label: "Car", icon: Car },
+];
+/** The rest of the furniture library, opened from the More button so the tool bar stays compact. */
+const MORE: { id: Tool; icon: typeof Sofa }[] = [
+  { id: "armchair", icon: Armchair }, { id: "coffee_table", icon: Coffee }, { id: "rug", icon: RectangleHorizontal }, { id: "lamp", icon: LampFloor },
+  { id: "dining", icon: Utensils }, { id: "kitchen", icon: CookingPot }, { id: "wardrobe", icon: Shirt }, { id: "desk", icon: Laptop },
+  { id: "toilet", icon: Toilet }, { id: "basin", icon: Droplets },
 ];
 
 function Editor() {
@@ -87,6 +96,9 @@ function Editor() {
   const [scanning, setScanning] = useState(false);
   const [exporting, setExporting] = useState<"svg" | "png" | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const scene = useRef<SceneHandle>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [presenting, setPresenting] = useState(false);
   const scan = useServerFn(scanBlueprint);
   const [settings, setSettings] = useState<ProjectSettings>(DEFAULT_SETTINGS);
   const [shareToken, setShareToken] = useState<string | null>(null);
@@ -252,7 +264,9 @@ function Editor() {
   if (!loaded) return <PageLoader label="Loading project" />;
 
   const toolButton = (t: (typeof TOOLS)[number]) => <Button key={t.id} variant="ghost" disabled={mode === "3d"} aria-label={t.label} aria-pressed={tool === t.id} title={t.id === "select" ? "Select — tap an item, then drag it to move it" : t.id === "pan" ? "Pan — drag to move around the drawing" : t.label} className={`relative isolate hover:bg-transparent ${TOOL_BUTTON}`} onClick={() => { setTool(t.id); setSelected(null); }}>{tool === t.id && <Pill group="tool" />}<t.icon />{t.label}</Button>;
-  const selectedLabel = selWall ? "Wall" : selDoor ? (selDoor.kind === "garage" ? "Garage door" : "Door") : selWindow ? "Window" : selFurn ? selFurn.type.replace("_", " ") : "Project";
+  const selectedLabel = selWall ? "Wall" : selDoor ? (selDoor.kind === "garage" ? "Garage door" : "Door") : selWindow ? "Window" : selFurn ? FURNITURE_LABEL[selFurn.type] : "Project";
+  const rooms = detectRooms(layout);
+  const moreTool = MORE.find(m => m.id === tool);
   return <div className="editor-shell bg-background">
     <header className="studio-header flex flex-wrap items-center gap-2 px-3 py-3">
       <Button variant="ghost" size="icon" aria-label="Back to Dashboard" onClick={() => { if (!dirty || confirm("Leave without saving your changes?")) nav({ to: "/dashboard" }); }}><ArrowLeft /></Button>
@@ -263,6 +277,7 @@ function Editor() {
         <Button variant="ghost" size="sm" aria-label={`Workspace: ${simple ? "Simple" : "Professional"}. Switch`} title={`Switch to the ${simple ? "Professional" : "Simple"} workspace`} onClick={switchWorkspace}>{MODES.find(m => m.id === (simple ? "client" : "pro"))?.short}</Button>
         <Button variant="outline" onClick={save} disabled={saving} aria-label="Save layout">{saving ? <HouseLoader label="Saving" /> : <Save />}<span className="hidden sm:inline">Save</span></Button>
         <Button variant="outline" onClick={() => setShareOpen(true)} aria-label="Share"><Share2 /><span className="hidden sm:inline">Share</span></Button>
+        <Button variant="outline" onClick={() => setPresenting(true)} aria-label="Present" title="Full-screen presentation with room areas and a walk inside"><PresentationIcon /><span className="hidden sm:inline">Present</span></Button>
         <Button onClick={() => setAudit(runAudit(layout, settings.north))}><ClipboardCheck />Audit</Button>
       </div>
     </header>
@@ -288,12 +303,15 @@ function Editor() {
         <Button variant="ghost" title="Undo (Ctrl/⌘ Z)" aria-label="Undo" disabled={!history.canUndo} className={TOOL_BUTTON} onClick={back}><Undo2 />Undo</Button>
         <Button variant="ghost" title="Redo (Ctrl/⌘ Shift Z)" aria-label="Redo" disabled={!history.canRedo} className={TOOL_BUTTON} onClick={forward}><Redo2 />Redo</Button>
         {TOOLS.slice(6).map(toolButton)}
+        <Popover open={moreOpen} onOpenChange={setMoreOpen}><PopoverTrigger asChild><Button variant="ghost" disabled={mode === "3d"} aria-label="More furniture" aria-pressed={!!moreTool} title="More furniture: dining, kitchen, bathroom, rugs and lamps" className={`relative isolate hover:bg-transparent ${TOOL_BUTTON}`}>{moreTool && <Pill group="tool" />}{moreTool ? <moreTool.icon /> : <Shapes />}More</Button></PopoverTrigger>
+          <PopoverContent align="start" className="w-64 p-2"><p className="px-2 pb-2 pt-1 font-mono text-[10px] text-muted-foreground">FURNITURE LIBRARY</p><div className="grid grid-cols-2 gap-1">{MORE.map(m => <Button key={m.id} variant={tool === m.id ? "secondary" : "ghost"} size="sm" className="justify-start gap-2" aria-pressed={tool === m.id} onClick={() => { setTool(m.id); setSelected(null); setMoreOpen(false); }}><m.icon />{FURNITURE_LABEL[m.id as keyof typeof FURNITURE_LABEL]}</Button>)}</div></PopoverContent>
+        </Popover>
         <Button variant="ghost" title="Delete the selected item (Delete key)" aria-label="Delete selected" disabled={!selected || mode === "3d"} className={`${TOOL_BUTTON} text-destructive`} onClick={deleteSelected}><Trash2 />Delete</Button>
         <Button variant="ghost" title="Load sample room" aria-label="Preset" className={TOOL_BUTTON} onClick={() => { if (!layout.walls.length || confirm("Replace this layout with the sample room? You can undo this.")) { update(presetLayout()); setSelected(null); } }}><Wand2 />Preset</Button>
         <Button variant="ghost" title="Clear layout" aria-label="Clear" className={`${TOOL_BUTTON} text-destructive`} onClick={() => { if (confirm("Clear this layout? You can undo this.")) { update(emptyLayout()); setSelected(null); } }}><Eraser />Clear</Button>
       </div></nav>
       <section className={`editor-stage relative min-w-0 ${mode === "split" ? "editor-split" : ""}`}>
-        {mode !== "3d" && <div className="min-w-0 p-2 sm:p-6"><div className="relative"><BlueprintCanvas units={units} key={viewRevision} layout={layout} onChange={update} tool={tool} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} snapEnabled={snapEnabled} onNotice={toast.error} ghost={active > 0 && ghostOn ? allFloors[active - 1]?.layout : undefined} /><Compass angle={settings.north} onChange={north => patchSettings({ north })} className="absolute right-2 top-2" /></div><div className="mt-3 flex justify-between border-t border-border pt-3 font-mono text-[10px] text-muted-foreground"><span>PLAN / {String(active).padStart(2, "0")} · {allFloors[active]?.name}</span><span>1 GRID = {formatLength(GRID_SIZE, units, 0)}</span><span>N {Math.round(settings.north)}°</span></div></div>} {mode !== "2d" && <motion.div initial={{ opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={SOFT_SPRING} className="relative min-w-0"><Scene3D layout={layout} stack={stack} preset={preset} floorPreset={floorPreset} autoRotate={autoRotate} north={settings.north} sun={sun} controls className={mode === "split" ? "split-scene w-full" : "h-[58dvh] min-h-[340px] w-full sm:h-[70dvh] sm:min-h-[380px]"} />{allFloors.length > 1 && <Button className="absolute bottom-4 left-4" variant={showAll ? "default" : "outline"} onClick={() => setShowAll(v => !v)} aria-pressed={showAll}>{showAll ? "All floors" : "This floor only"}</Button>}<Button className="absolute bottom-4 right-4" variant="outline" onClick={() => setAutoRotate(a => !a)} aria-label={autoRotate ? "Pause orbit" : "Start orbit"}>{autoRotate ? <Pause /> : <Play />}{autoRotate ? "Pause" : "Orbit"}</Button></motion.div>}
+        {mode !== "3d" && <div className="min-w-0 p-2 sm:p-6"><div className="relative"><BlueprintCanvas units={units} key={viewRevision} layout={layout} onChange={update} tool={tool} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} snapEnabled={snapEnabled} onNotice={toast.error} ghost={active > 0 && ghostOn ? allFloors[active - 1]?.layout : undefined} /><Compass angle={settings.north} onChange={north => patchSettings({ north })} className="absolute right-2 top-2" /></div><div className="mt-3 flex justify-between border-t border-border pt-3 font-mono text-[10px] text-muted-foreground"><span>PLAN / {String(active).padStart(2, "0")} · {allFloors[active]?.name}</span><span>1 GRID = {formatLength(GRID_SIZE, units, 0)}</span><span>N {Math.round(settings.north)}°</span></div></div>} {mode !== "2d" && <motion.div initial={{ opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={SOFT_SPRING} className="relative min-w-0"><Scene3D ref={scene} layout={layout} stack={stack} storey={active} preset={preset} floorPreset={floorPreset} autoRotate={autoRotate} north={settings.north} sun={sun} controls explore className={mode === "split" ? "split-scene w-full" : "h-[58dvh] min-h-[340px] w-full sm:h-[70dvh] sm:min-h-[380px]"} />{allFloors.length > 1 && <Button className="absolute bottom-4 left-4" variant={showAll ? "default" : "outline"} onClick={() => setShowAll(v => !v)} aria-pressed={showAll}>{showAll ? "All floors" : "This floor only"}</Button>}<Button className="absolute bottom-4 right-4" variant="outline" onClick={() => setAutoRotate(a => !a)} aria-label={autoRotate ? "Pause orbit" : "Start orbit"}>{autoRotate ? <Pause /> : <Play />}{autoRotate ? "Pause" : "Orbit"}</Button></motion.div>}
       </section>
       <aside className="studio-panel space-y-5 p-5">
         <AnimatePresence mode="wait" initial={false}><motion.div key={`${selected ?? "overview"}-${mode === "3d" ? "3d" : "plan"}`} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10, transition: { duration: 0.12 } }} transition={SPRING} className="space-y-5">
@@ -325,10 +343,16 @@ function Editor() {
         </>}
         </motion.div></AnimatePresence>
         {!selected && <NumberField label="North direction (°)" value={settings.north} min={0} max={359} step={5} onChange={north => patchSettings({ north })} />}
+        {!selected && <section aria-label="Rooms" className="border-t border-border pt-5">
+          <h3 className="flex items-center justify-between font-mono text-[10px] text-muted-foreground"><span>ROOMS</span><span>{rooms.rooms.length ? formatArea(rooms.area, units) : "—"}</span></h3>
+          {rooms.rooms.length ? <ol className="mt-2">{rooms.rooms.map(room => <li key={room.id}><button type="button" disabled={mode === "2d"} onClick={() => scene.current?.walk({ x: room.x, y: room.y })} aria-label={mode === "2d" ? `${room.name}, ${formatArea(room.area, units)}` : `Walk into ${room.name}`} title={mode === "2d" ? undefined : "Step inside this room in 3D"} className="press grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-md px-1 py-1.5 text-left text-sm enabled:hover:bg-secondary"><span className="truncate">{room.name}</span><span className="font-mono text-xs text-muted-foreground">{formatArea(room.area, units)}</span>{mode !== "2d" && <Footprints className="size-3.5 text-muted-foreground" />}</button></li>)}</ol> : <p className="mt-2 text-xs text-muted-foreground">Rooms and their areas appear here once walls close all the way round.</p>}
+          {rooms.rooms.length > 0 && mode === "2d" && <p className="mt-2 text-xs text-muted-foreground">Open 3D or Split view and tap a room to step inside it.</p>}
+        </section>}
         <dl className="space-y-3 border-t border-border pt-5 text-sm">{[["Walls",layout.walls.length],["Doors",layout.doors.length],["Windows",layout.windows.length],["Furniture",layout.furniture.length]].map(([label,count]) => <div key={label} className="flex justify-between"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono">{count}</dd></div>)}</dl>
       </aside>
     </main>{scanning && <div className="absolute inset-0 z-10 flex items-start justify-center bg-background/90 pt-20"><LoadingStatus label="Reading blueprint" /></div>}</div>
     <AuditDrawer result={audit} onClose={() => setAudit(null)} />
+    {presenting && <Presentation name={name || "Untitled Project"} floors={allFloors} settings={settings} units={units} business={profile?.business_name} logo={profile?.logo} onClose={() => setPresenting(false)} />}
     <Dialog open={shareOpen} onOpenChange={setShareOpen}><DialogContent className="sm:max-w-md">
       <DialogHeader><DialogTitle className="font-display text-3xl font-medium">Share with a client</DialogTitle><DialogDescription>Anyone with the link can look around this plan in 2D and 3D on their phone or computer. They cannot change it and need no account.</DialogDescription></DialogHeader>
       {shareToken ? <div className="space-y-4">

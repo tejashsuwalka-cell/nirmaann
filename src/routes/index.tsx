@@ -9,6 +9,7 @@ import courtyard from "@/assets/nirmaan-courtyard.jpg";
 import courtyardMobile from "@/assets/nirmaan-courtyard-mobile.jpg";
 import { StudioFooter } from "@/components/nirmaan/StudioFooter";
 import { Reveal } from "@/components/nirmaan/Motion";
+import { BuildStory } from "@/components/nirmaan/BuildStory";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -61,6 +62,7 @@ function Index() {
         <Reveal className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6"><h2 className="font-display text-4xl sm:text-5xl">A considered approach to space.</h2><span className="font-mono text-xs text-muted-foreground">DRAW / EXPLORE / REFINE</span></Reveal>
         <div className="grid sm:grid-cols-3">{[["01", "The plan", "Precise walls, openings and furniture."],["02", "The perspective", "A live three-dimensional view of your design."],["03", "The review", "An indicative check of access, light and layout."]].map(([n,title,description], i) => <Reveal key={n} delay={i * 0.09}><article className="border-b border-border py-7 sm:pr-8"><span className="font-mono text-xs text-primary">{n}</span><h3 className="mt-4 text-xl">{title}</h3><p className="mt-2 text-sm text-muted-foreground">{description}</p></article></Reveal>)}</div>
       </section>
+      <BuildStory />
     </main>
     <StudioFooter />
   </div>;

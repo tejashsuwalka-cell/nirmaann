@@ -45,7 +45,22 @@ export const FURNITURE_SIZE = {
   plant: { w: 14, d: 14 },
   tv_unit: { w: 36, d: 10 },
   car: { w: 88, d: 36 },
+  rug: { w: 60, d: 40 },
+  dining: { w: 44, d: 36 },
+  kitchen: { w: 60, d: 13 },
+  wardrobe: { w: 40, d: 12 },
+  lamp: { w: 8, d: 8 },
+  armchair: { w: 18, d: 18 },
+  coffee_table: { w: 22, d: 12 },
+  desk: { w: 28, d: 22 },
+  toilet: { w: 8, d: 14 },
+  basin: { w: 16, d: 10 },
 } as const;
+/** What each furnishing is called on screen. */
+export const FURNITURE_LABEL: Record<keyof typeof FURNITURE_SIZE, string> = {
+  sofa: "Sofa", bed: "Bed", plant: "Plant", tv_unit: "TV unit", car: "Car", rug: "Rug", dining: "Dining set", kitchen: "Kitchen counter",
+  wardrobe: "Wardrobe", lamp: "Floor lamp", armchair: "Armchair", coffee_table: "Coffee table", desk: "Desk", toilet: "Toilet", basin: "Wash basin",
+};
 
 export function presetLayout(): Layout {
   const w = (x1: number, y1: number, x2: number, y2: number, i: number) => ({ id: `wall_preset_${i}`, x1, y1, x2, y2, thickness: WALL_THICKNESS });

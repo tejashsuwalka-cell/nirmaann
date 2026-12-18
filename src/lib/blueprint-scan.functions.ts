@@ -10,7 +10,7 @@ const SCHEMA = {
     walls: { type: "array", items: { type: "object", additionalProperties: false, required: ["x1", "y1", "x2", "y2", "thickness"], properties: { x1: num, y1: num, x2: num, y2: num, thickness: num } } },
     doors: { type: "array", items: { type: "object", additionalProperties: false, required: ["x", "y", "width", "kind"], properties: { ...point, kind: { type: "string", enum: ["door", "garage"] } } } },
     windows: { type: "array", items: { type: "object", additionalProperties: false, required: ["x", "y", "width"], properties: point } },
-    furniture: { type: "array", items: { type: "object", additionalProperties: false, required: ["type", "x", "y", "rotation"], properties: { type: { type: "string", enum: ["sofa", "bed", "plant", "tv_unit", "car"] }, x: num, y: num, rotation: num } } },
+    furniture: { type: "array", items: { type: "object", additionalProperties: false, required: ["type", "x", "y", "rotation"], properties: { type: { type: "string", enum: ["sofa", "bed", "plant", "tv_unit", "car", "rug", "dining", "kitchen", "wardrobe", "lamp", "armchair", "coffee_table", "desk", "toilet", "basin"] }, x: num, y: num, rotation: num } } },
   },
 };
 
@@ -20,8 +20,8 @@ Use printed dimension labels to calibrate scale when present; otherwise assume a
 Snap nearly-horizontal/vertical walls to exact axis alignment and make connected walls share identical endpoints. Include every room, the garage walls and internal partitions.
 Wall thickness is in metres (typically 0.15-0.3). Door and window x/y are their centre points on a wall.
 Doors: kind "garage" for a vehicle door - the wide opening (about 2.4-5.5 m) of a room labelled Garage, Car Porch, Carport or Parking, or of a room with a car drawn inside, usually drawn as a long thin rectangle or dashed line across the opening rather than a swing arc. Every other door is kind "door".
-Furniture: report only these types, at their centre point: "car" (a car drawn in plan; if a garage or parking room has no car drawn, still place one car per bay, centred), "sofa" (sofas and couches), "bed", "tv_unit" (TV or media console), "plant" (potted plants and indoor planters). Leave out everything else (tables, chairs, kitchen and bathroom fittings).
-Furniture rotation is in degrees clockwise. 0 means: the sofa back, bed headboard or TV unit back is toward the top of the image; a car's nose points to the right. So a car parked nose-down is 90, a sofa whose back is against the right-hand wall is 90.
+Furniture: report only these types, at their centre point: "car" (a car drawn in plan; if a garage or parking room has no car drawn, still place one car per bay, centred), "sofa" (sofas and couches), "bed", "tv_unit" (TV or media console), "plant" (potted plants and indoor planters), "dining" (a dining table with its chairs, as one item), "kitchen" (a kitchen counter run with sink or hob; one item per straight run, about 3 m long), "wardrobe" (wardrobes and tall cupboards), "armchair" (single seats), "coffee_table" (low tables in front of sofas), "desk" (a desk with its chair, as one item), "toilet" (WC), "basin" (wash basins and vanities), "rug" (carpets drawn as outlines under furniture), "lamp" (floor lamps). Leave out everything else (loose chairs, baths, showers, appliances).
+Furniture rotation is in degrees clockwise. 0 means: the back of the item - sofa or armchair back, bed headboard, TV unit, kitchen counter, wardrobe or basin back, toilet cistern, or the side of a desk away from its chair - is toward the top of the image, and the long side of a dining table, coffee table or rug runs left to right; a car's nose points to the right. So a car parked nose-down is 90, a sofa whose back is against the right-hand wall is 90.
 Ignore text, hatching and dimension lines. If the image is not a floor plan, return empty arrays.`;
 
 export const scanBlueprint = createServerFn({ method: "POST" })

@@ -55,3 +55,11 @@
 - [x] Blueprint upload also reads garage doors, parked cars, sofas, beds, TV units and plants.
 - [x] Car tool and garage-door option in the editor, drawn in 2D, the sheet and 3D.
 - [x] Realistic 3D materials, furniture and lighting with no downloaded models.
+
+# Reel-inspired upgrade
+- [x] Walk inside at eye level: drag to look, move pad, tap the floor, open doors, ceilings with warm lights, sky through windows.
+- [x] Furniture library: rug, dining set, kitchen counter, wardrobe, floor lamp, armchair, coffee table, desk, toilet, wash basin (2D, sheet, 3D, blueprint reading).
+- [x] Rooms detected with names and clear floor areas on the plan, the sheet and the side panel.
+- [x] Plan → Structure → Furnished stages with a rising intro; full-screen presentation with room schedule and daylight.
+- [x] Scroll-to-build section on the front page.
+- [ ] Not built yet: renaming rooms, wall art and curtains, animated airflow/daylight overlays, live multi-cursor drafting.

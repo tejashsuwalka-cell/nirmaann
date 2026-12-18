@@ -11,6 +11,9 @@ import { morphFrames, recognise } from "@/lib/sketch";
 import { editWall, openingPosition, snapPoint } from "@/lib/editing";
 import { useTheme } from "@/lib/theme";
 import { doorMirror } from "@/lib/door-geometry";
+import { planSymbol } from "@/lib/furniture-symbols";
+import { detectRooms } from "@/lib/rooms";
+import { formatArea } from "@/lib/units";
 
 export type Tool = "select" | "pan" | "wall" | "sketch" | "door" | "window" | FurnitureType;
 
@@ -41,7 +44,14 @@ function drawFurniture(ctx: CanvasRenderingContext2D, f: FurnitureItem, selected
     ctx.beginPath(); ctx.roundRect(x, y, ww, hh, r); ctx.fillStyle = fill; ctx.fill();
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
   };
-  if (f.type === "sofa") {
+  const symbol = planSymbol(f.type);
+  if (symbol) {
+    const tone = { body: C.wood, soft: C.cushion, dark: C.ink, rug: C.bg };
+    for (const p of symbol) {
+      if (p.kind === "rect") rr(p.x, p.y, p.w, p.h, p.r, tone[p.tone], p.tone === "dark" ? undefined : C.ink);
+      else { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fillStyle = tone[p.tone]; ctx.fill(); if (p.tone !== "dark") { ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.stroke(); } }
+    }
+  } else if (f.type === "sofa") {
     rr(-w / 2, -d / 2, w, d, 4, C.fabric, C.ink);
     rr(-w / 2, -d / 2, w, 5, 2, C.fabric);
     rr(-w / 2, -d / 2, 5, d, 2, C.fabric); rr(w / 2 - 5, -d / 2, 5, d, 2, C.fabric);
@@ -181,7 +191,17 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
       if (d.id === selectedId) { ctx.strokeStyle = C.sel; ctx.lineWidth = 3; ctx.stroke(); }
       ctx.fillStyle = C.bg; ctx.font = "700 10px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(d.kind === "garage" ? "G" : "D", d.x, d.y + 0.5);
     }
-    for (const f of layout.furniture) drawFurniture(ctx, f, f.id === selectedId);
+    // Rugs lie under everything else.
+    for (const f of layout.furniture) if (f.type === "rug") drawFurniture(ctx, f, f.id === selectedId);
+    // Room names and clear floor areas, drawn over rugs and under the furniture.
+    for (const room of detectRooms(layout).rooms) {
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.globalAlpha = 0.75; ctx.fillStyle = C.ink;
+      ctx.font = "600 9px 'IBM Plex Mono', monospace"; ctx.fillText(room.name.toUpperCase(), room.x, room.y - 6);
+      ctx.font = "500 9px 'IBM Plex Mono', monospace"; ctx.fillText(formatArea(room.area, units), room.x, room.y + 6);
+      ctx.globalAlpha = 1;
+    }
+    for (const f of layout.furniture) if (f.type !== "rug") drawFurniture(ctx, f, f.id === selectedId);
 
     if (tool === "wall" && start && hover) {
       ctx.strokeStyle = C.preview; ctx.lineWidth = 12; ctx.globalAlpha = 0.7; ctx.setLineDash([10, 8]);
@@ -235,7 +255,8 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
     return { x: (screen.x - CANVAS_W / 2 - pan.x) / zoom + CANVAS_W / 2, y: (screen.y - CANVAS_H / 2 - pan.y) / zoom + CANVAS_H / 2 };
   };
   const hitTest = (x: number, y: number): string | null => {
-    for (const f of [...layout.furniture].reverse()) if (hitFurniture(f, x, y)) return f.id;
+    for (const f of [...layout.furniture].reverse()) if (f.type !== "rug" && hitFurniture(f, x, y)) return f.id;
+    for (const f of [...layout.furniture].reverse()) if (f.type === "rug" && hitFurniture(f, x, y)) return f.id;
     for (const item of [...layout.doors, ...layout.windows]) {
       const s = nearestWall(item.x, item.y, layout.walls, item.wallId);
       const a = s?.angle ?? 0, dx = x - item.x, dy = y - item.y;

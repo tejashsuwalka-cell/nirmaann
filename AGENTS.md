@@ -55,5 +55,5 @@ use the editor.
 - Audit enclosure checks require a connected non-zero-area perimeter cycle as well as the minimum wall count; status colours follow passed, not score alone.
 - Import validates openings with openingPosition; 3D scale derives from GRID_SIZE and stack elevations clear actual wall heights via storey-geometry.ts.
 - Zoomable 3D viewers own touch gestures; editor tools stay sticky.
-- 3D detail is procedural (no model downloads); scans call `@lovable.dev/ai-gateway`.
+- 3D detail is procedural (no model downloads); scans call `@lovable.dev/ai-gateway`; rooms/areas and walk collisions come from pure src/lib/rooms.ts, and newer plan symbols from furniture-symbols.ts shared by canvas and sheet.
 <!-- AGENT-MEMORY:END -->

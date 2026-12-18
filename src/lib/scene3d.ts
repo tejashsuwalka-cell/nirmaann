@@ -9,6 +9,7 @@ import { isCurved, wallPoints } from './arcs';
 import type { SunPosition } from './sun';
 import { doorMirror } from './door-geometry';
 import { storeyElevations } from './storey-geometry';
+import { canStand, detectRooms } from './rooms';
 
 export type MaterialPreset = "oak" | "concrete" | "glass" | "sage" | "brick" | "plaster";
 export type FloorPreset = "oak" | "walnut" | "tile" | "terrazzo";
@@ -224,7 +225,145 @@ function buildCar() {
   g.add(box(0.6, 2.4, 15, dark, 43.9, 8.8, 0));
   return g;
 }
-const FURN_BUILDERS = { sofa: buildSofa, bed: buildBed, plant: buildPlant, tv_unit: buildTv, car: buildCar };
+const ceramic = () => std("#f4f3f0", 0.22);
+const blackMetal = () => std("#1b1c1e", 0.4, 0.65);
+function buildRug() {
+  const g = new THREE.Group();
+  const { w, d } = FURNITURE_SIZE.rug;
+  const outer = soft(w, 0.5, d, cloth("#b3aa9b"), 0, 0.36, 0, 0.24), inner = soft(w - 8, 0.5, d - 8, cloth("#cfc8bb"), 0, 0.5, 0, 0.24);
+  outer.castShadow = inner.castShadow = false;
+  g.add(outer, inner);
+  return g;
+}
+/** A dining chair facing +z. */
+function chair(seat: THREE.Material, leg: THREE.Material) {
+  const c = new THREE.Group();
+  c.add(soft(7.4, 1.6, 7.4, seat, 0, 9, 0, 0.7));
+  const back = soft(7.4, 9, 1.3, seat, 0, 14.6, -3.3, 0.6);
+  back.rotation.x = -0.1;
+  c.add(back);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) c.add(cyl(0.32, 0.26, 8.4, leg, sx * 3, 4.2, sz * 3, 8));
+  return c;
+}
+function buildDining() {
+  const g = new THREE.Group();
+  const { w, d } = FURNITURE_SIZE.dining;
+  const oak = timber("#b8946a", 0.45), fabric = cloth("#8d8a82"), leg = blackMetal();
+  g.add(soft(32, 1.3, 18, oak, 0, 15, 0, 0.5));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(1.5, 14.4, 1.5, oak, sx * 14, 7.2, sz * 7));
+  const seats: [number, number, number][] = [[-7, -d / 2 + 4, 0], [7, -d / 2 + 4, 0], [-7, d / 2 - 4, Math.PI], [7, d / 2 - 4, Math.PI], [-w / 2 + 4, 0, Math.PI / 2], [w / 2 - 4, 0, -Math.PI / 2]];
+  for (const [x, z, turn] of seats) { const c = chair(fabric, leg); c.position.set(x, 0, z); c.rotation.y = turn; g.add(c); }
+  g.add(cyl(3.2, 1.8, 1.6, ceramic(), 0, 16.4, 0, 24));
+  return g;
+}
+function buildKitchen() {
+  const g = new THREE.Group();
+  const { w, d } = FURNITURE_SIZE.kitchen;
+  const front = std("#e6e2da", 0.6), stone = std("#2a2c2e", 0.3, 0.1), steel = std("#c9ccd0", 0.25, 1), dark = std("#101113", 0.12, 0.6);
+  g.add(box(w - 1, 2, d - 2.5, dark, 0, 1, -0.6));
+  g.add(box(w, 15, d - 1, front, 0, 9.5, 0));
+  g.add(soft(w + 0.8, 1.3, d + 0.6, stone, 0, 17.6, 0.2, 0.3));
+  const doors = 5, dw = w / doors;
+  for (let i = 1; i < doors; i++) g.add(box(0.18, 14.2, 0.2, dark, -w / 2 + i * dw, 9.5, (d - 1) / 2));
+  for (let i = 0; i < doors; i++) g.add(box(dw * 0.5, 0.35, 0.5, steel, -w / 2 + (i + 0.5) * dw, 15.6, (d - 1) / 2 + 0.3));
+  g.add(box(12, 0.5, 7, steel, -w / 2 + 14, 18.1, 0.6));
+  g.add(box(10.6, 0.7, 5.6, dark, -w / 2 + 14, 18.2, 0.6));
+  g.add(cyl(0.35, 0.35, 5, steel, -w / 2 + 14, 20.6, -3.6, 10));
+  const spout = cyl(0.3, 0.3, 3.4, steel, -w / 2 + 14, 23, -2, 10); spout.rotation.x = Math.PI / 2; g.add(spout);
+  g.add(box(12, 0.25, 9.5, dark, w / 2 - 14, 18.3, 0.2));
+  for (const [x, z] of [[-3, -2.4], [3, -2.4], [-3, 2.6], [3, 2.6]] as const) g.add(cyl(1.7, 1.7, 0.12, std("#3a3c3f", 0.3, 0.5), w / 2 - 14 + x, 18.46, z + 0.2, 20));
+  return g;
+}
+function buildWardrobe() {
+  const g = new THREE.Group();
+  const { w, d } = FURNITURE_SIZE.wardrobe;
+  const body = timber("#c9baa3", 0.55), gap = std("#3b342c", 0.8), steel = std("#c9ccd0", 0.28, 1);
+  g.add(box(w - 1, 1.6, d - 2, gap, 0, 0.8, -0.5));
+  g.add(soft(w, 42.4, d, body, 0, 22.8, 0, 0.3));
+  for (const x of [-w / 4, 0, w / 4]) g.add(box(0.2, 41.6, 0.2, gap, x, 22.8, d / 2));
+  for (const x of [-w / 4 - 1.6, -1.6, 1.6, w / 4 + 1.6]) g.add(cyl(0.3, 0.3, 7, steel, x, 22, d / 2 + 0.5, 8));
+  return g;
+}
+function buildLamp() {
+  const g = new THREE.Group();
+  const metal = blackMetal();
+  g.add(cyl(2.6, 2.8, 0.6, metal, 0, 0.3, 0, 24));
+  g.add(cyl(0.25, 0.25, 27, metal, 0, 14, 0, 8));
+  const shade = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 4, 6, 24, 1, true), new THREE.MeshStandardMaterial({ color: "#f1e6d2", emissive: "#ffd39a", emissiveIntensity: 0.85, roughness: 0.9, side: THREE.DoubleSide }));
+  shade.position.y = 29;
+  g.add(shade);
+  g.userData["glow"] = 29;
+  return g;
+}
+function buildArmchair() {
+  const g = new THREE.Group();
+  const { w, d } = FURNITURE_SIZE.armchair;
+  const fabric = cloth("#8a8f88"), cushion = cloth("#9ea39b"), leg = std("#6b4a33", 0.5);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(cyl(0.5, 0.35, 3, leg, sx * (w / 2 - 2), 1.5, sz * (d / 2 - 2), 10));
+  g.add(soft(w, 3.4, d, fabric, 0, 4.6, 0, 1.2));
+  g.add(soft(w - 6, 9, 3.6, fabric, 0, 10.2, -d / 2 + 1.8, 1.5));
+  for (const s of [-1, 1]) g.add(soft(3.4, 7.4, d, fabric, s * (w / 2 - 1.7), 7.4, 0, 1.5));
+  g.add(soft(w - 7.4, 3.2, d - 5, cushion, 0, 7.6, 1.6, 1.3));
+  const back = soft(w - 7.6, 7, 2.6, cushion, 0, 12, -d / 2 + 4.8, 1.2); back.rotation.x = -0.16; g.add(back);
+  return g;
+}
+function buildCoffeeTable() {
+  const g = new THREE.Group();
+  const { w, d } = FURNITURE_SIZE.coffee_table;
+  const top = timber("#6b4a33", 0.4), leg = blackMetal();
+  g.add(soft(w, 1.1, d, top, 0, 7.6, 0, 0.4));
+  g.add(soft(w - 3, 0.6, d - 3, top, 0, 3, 0, 0.25));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(0.6, 7.2, 0.6, leg, sx * (w / 2 - 1.2), 3.6, sz * (d / 2 - 1.2)));
+  g.add(soft(5.5, 0.7, 4, std("#d9d4ca", 0.8), -4, 8.5, 0.5, 0.2));
+  g.add(soft(4.8, 0.6, 3.6, std("#5f6b66", 0.8), -4.2, 9.15, 0.4, 0.2));
+  g.add(cyl(1, 1.5, 3.4, ceramic(), 5, 9.85, -1, 20));
+  return g;
+}
+function buildDesk() {
+  const g = new THREE.Group();
+  const { w, d } = FURNITURE_SIZE.desk;
+  const oak = timber("#b8946a", 0.45), leg = blackMetal(), fabric = cloth("#4b4f52"), dark = std("#0c0d0f", 0.15, 0.7);
+  const z = -d / 2 + 6;
+  g.add(soft(w, 1.1, 12, oak, 0, 14.6, z, 0.4));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(0.8, 14, 0.8, leg, sx * (w / 2 - 1.4), 7, z + sz * 4.6));
+  g.add(box(7, 0.25, 4.8, std("#b9bcc0", 0.35, 0.9), 0, 15.3, z + 1));
+  const screen = box(7, 4.6, 0.2, dark, 0, 17.5, z - 1.9); screen.rotation.x = -0.2; g.add(screen);
+  // Task chair, turned toward the desk.
+  const cz = d / 2 - 5.5;
+  g.add(cyl(3.6, 3.6, 0.5, leg, 0, 0.9, cz, 5));
+  g.add(cyl(0.45, 0.45, 7.6, leg, 0, 4.6, cz, 10));
+  g.add(soft(8, 1.6, 8, fabric, 0, 9.2, cz, 0.7));
+  const back = soft(7.6, 8.6, 1.3, fabric, 0, 15, cz + 3.6, 0.6); back.rotation.x = 0.12; g.add(back);
+  return g;
+}
+function buildToilet() {
+  const g = new THREE.Group();
+  const { d } = FURNITURE_SIZE.toilet;
+  const white = ceramic();
+  g.add(soft(8, 7.4, 3.8, white, 0, 12.2, -d / 2 + 1.9, 0.6));
+  g.add(soft(8.3, 0.6, 4.1, white, 0, 16.1, -d / 2 + 1.9, 0.25));
+  const bowl = cyl(3.7, 2.7, 8, white, 0, 4, 1.4, 28); bowl.scale.z = 1.3; g.add(bowl);
+  const seat = cyl(3.9, 3.9, 0.7, white, 0, 8.3, 1.4, 28); seat.scale.z = 1.3; g.add(seat);
+  g.add(cyl(0.7, 0.7, 0.3, std("#c9ccd0", 0.25, 1), 0, 16.5, -d / 2 + 1.9, 16));
+  return g;
+}
+function buildBasin() {
+  const g = new THREE.Group();
+  const { w, d } = FURNITURE_SIZE.basin;
+  const wood = timber("#8a6a4c", 0.5), top = std("#eeece7", 0.3), steel = std("#c9ccd0", 0.25, 1);
+  g.add(soft(w, 10, d - 0.6, wood, 0, 11, 0, 0.3));
+  g.add(box(0.15, 9.2, 0.2, std("#3b2d20", 0.8), 0, 11, (d - 0.6) / 2));
+  g.add(soft(w + 0.6, 0.9, d + 0.4, top, 0, 16.5, 0.1, 0.25));
+  const bowl = cyl(3.9, 2.9, 2.4, ceramic(), 0, 18.1, 0.6, 28); bowl.scale.z = 0.8; g.add(bowl);
+  g.add(cyl(0.3, 0.3, 4.2, steel, 0, 19, -3.4, 10));
+  const spout = cyl(0.26, 0.26, 2.6, steel, 0, 21, -2.2, 10); spout.rotation.x = Math.PI / 2; g.add(spout);
+  const mirror = new THREE.Mesh(new THREE.BoxGeometry(w - 3, 15, 0.3), new THREE.MeshStandardMaterial({ color: "#dfe6ea", roughness: 0.04, metalness: 1 }));
+  mirror.position.set(0, 33, -d / 2 + 0.2);
+  g.add(mirror);
+  g.add(box(w - 2.4, 15.6, 0.2, blackMetal(), 0, 33, -d / 2 + 0.05));
+  return g;
+}
+const FURN_BUILDERS = { sofa: buildSofa, bed: buildBed, plant: buildPlant, tv_unit: buildTv, car: buildCar, rug: buildRug, dining: buildDining, kitchen: buildKitchen, wardrobe: buildWardrobe, lamp: buildLamp, armchair: buildArmchair, coffee_table: buildCoffeeTable, desk: buildDesk, toilet: buildToilet, basin: buildBasin };
 
 function doorFrame(g: THREE.Group, w: number, T: number) {
   const trim = std("#efede8", 0.5);
@@ -239,15 +378,19 @@ function buildDoor(door: Door, T: number) {
   const oak = timber("#a67c52", 0.5), inset = timber("#96704a", 0.55);
   const steel = new THREE.MeshStandardMaterial({ color: "#c9ccd0", metalness: 1, roughness: 0.28 });
   doorFrame(g, w, T);
-  g.add(box(w - 0.6, DOOR_H - 0.4, 2, oak, 0, DOOR_H / 2, 0));
-  g.add(box(w * 0.7, 15, 2.5, inset, 0, 12, 0));
-  g.add(box(w * 0.7, 15, 2.5, inset, 0, 31, 0));
+  // The leaf hangs on its hinge edge so it can stand open while someone walks through.
+  const leaf = new THREE.Group();
+  leaf.position.x = -w / 2; leaf.userData["leaf"] = true;
+  leaf.add(box(w - 0.6, DOOR_H - 0.4, 2, oak, w / 2, DOOR_H / 2, 0));
+  leaf.add(box(w * 0.7, 15, 2.5, inset, w / 2, 12, 0));
+  leaf.add(box(w * 0.7, 15, 2.5, inset, w / 2, 31, 0));
   for (const s of [1, -1]) {
-    const lever = cyl(0.4, 0.4, 5, steel, w / 2 - 6, 22, s * 2.2, 10);
+    const lever = cyl(0.4, 0.4, 5, steel, w - 6, 22, s * 2.2, 10);
     lever.rotation.z = Math.PI / 2;
-    g.add(lever);
-    g.add(cyl(1, 1, 0.6, steel, w / 2 - 4, 22, s * 1.4, 12).rotateX(Math.PI / 2));
+    leaf.add(lever);
+    leaf.add(cyl(1, 1, 0.6, steel, w - 4, 22, s * 1.4, 12).rotateX(Math.PI / 2));
   }
+  g.add(leaf);
   return g;
 }
 /** A sectional overhead garage door: four ribbed panels, a row of small lights in the top one. */
@@ -329,6 +472,7 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
   const root = new THREE.Group();
   root.scale.setScalar(PX);
   const wallMat = wallMaterial(preset);
+  const skirting = MATERIAL_PRESETS[preset].transmission > 0 ? null : std("#e9e6e0", 0.5);
 
   // Bounds for floor
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -346,6 +490,28 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
   floor.position.set((minX + maxX) / 2 - OFFSET_X, -1.4, (minY + maxY) / 2 - OFFSET_Z);
   floor.receiveShadow = true; floor.castShadow = true;
   root.add(floor);
+
+  // A ceiling with recessed lights, shown only while someone is walking inside. It lets daylight through so rooms stay bright.
+  const top = Math.max(WALL_H, ...layout.walls.map(w => w.height ?? WALL_H));
+  const ceiling = new THREE.Group();
+  ceiling.visible = false; ceiling.userData["ceiling"] = true;
+  const lid = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX + 20, maxY - minY + 20), new THREE.MeshStandardMaterial({ color: "#f4f2ed", emissive: "#efe9df", emissiveIntensity: 0.5, roughness: 0.95, bumpMap: plasterBump(), bumpScale: 0.3 }));
+  lid.rotation.x = Math.PI / 2; lid.position.set((minX + maxX) / 2 - OFFSET_X, top - 0.3, (minY + maxY) / 2 - OFFSET_Z);
+  ceiling.add(lid);
+  const glow = new THREE.MeshStandardMaterial({ color: "#fff4e0", emissive: "#ffe2b8", emissiveIntensity: 1.6, roughness: 0.6 }), rim = std("#d9d6d0", 0.5);
+  for (const room of detectRooms(layout).rooms) {
+    const side = Math.sqrt(room.area) * GRID_SIZE, n = room.area > 14 ? 2 : 1, gap = side * 0.22;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const x = room.x + (n > 1 ? (i - 0.5) * gap : 0), y = room.y + (n > 1 ? (j - 0.5) * gap : 0);
+      if (detectRooms(layout).at(x, y) !== room) continue;
+      for (const [r, mat, lift] of [[2.1, rim, 0.36], [1.5, glow, 0.42]] as const) {
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24), mat);
+        disc.rotation.x = Math.PI / 2; disc.position.set(x - OFFSET_X, top - lift, y - OFFSET_Z);
+        ceiling.add(disc);
+      }
+    }
+  }
+  root.add(ceiling);
 
   // Openings per wall
   type Op = { along: number; hw: number; kind: "door" | "window"; sill: number; top: number };
@@ -394,6 +560,8 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
       const m = wallBox(s1 - s0 + left + right, y1 - y0, T, wallMat, w.x1 + ux * mid - OFFSET_X, (y0 + y1) / 2, w.y1 + uy * mid - OFFSET_Z, s0 - left, y0);
       m.rotation.y = -angle;
       root.add(m);
+      // A skirting board finishes the foot of every solid wall.
+      if (skirting && y0 === 0) { const b = box(s1 - s0 + left + right, 2.2, T + 1.1, skirting, w.x1 + ux * mid - OFFSET_X, 1.2, w.y1 + uy * mid - OFFSET_Z); b.rotation.y = -angle; b.castShadow = false; root.add(b); }
     };
     const list = (ops.get(w.id) ?? []).sort((a, b) => a.along - b.along);
     let cur = 0;
@@ -408,14 +576,19 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
     seg(cur, len, 0, height, cur === 0 ? T : 0);
   }
 
+  const furnishings: THREE.Group[] = [];
   for (const f of layout.furniture) {
-    const g = FURN_BUILDERS[f.type]();
+    const build = FURN_BUILDERS[f.type];
+    if (!build) continue;
+    const g = build();
     g.position.set(f.x - OFFSET_X, 0, f.y - OFFSET_Z);
     g.rotation.y = -(f.rotation * Math.PI) / 180;
     g.scale.setScalar(f.scale);
+    g.userData["size"] = f.scale;
+    furnishings.push(g);
     root.add(g);
   }
-  return { root, center: new THREE.Vector3(((minX + maxX) / 2 - OFFSET_X) * PX, 0, ((minY + maxY) / 2 - OFFSET_Z) * PX), radius: (Math.hypot(maxX - minX, maxY - minY) / 2) * PX };
+  return { root, furnishings, center: new THREE.Vector3(((minX + maxX) / 2 - OFFSET_X) * PX, 0, ((minY + maxY) / 2 - OFFSET_Z) * PX), radius: (Math.hypot(maxX - minX, maxY - minY) / 2) * PX };
 }
 
 function disposeTree(o: THREE.Object3D) {
@@ -441,10 +614,22 @@ export interface Viewer {
   zoomBy: (factor: number) => void;
   /** Frame the whole model again and turn around its centre. */
   resetView: () => void;
+  /** Step inside at eye level. `at` is a plan point in canvas px (default: the largest room); `storey` picks the floor of a stacked building. */
+  walk: (at?: { x: number; y: number } | null, storey?: number) => void;
+  /** Leave the walk and glide back to the outside view. */
+  exitWalk: () => void;
+  /** Held movement while walking: forward and turn, each from -1 to 1. */
+  steer: (forward: number, turn: number) => void;
+  /** How far the building is built: 0 = flat plan, 1 = bare structure, 2 = furnished. */
+  setStage: (stage: Stage) => void;
   dispose: () => void;
 }
+export type Stage = 0 | 1 | 2;
+/** Eye height of a standing person, in metres. */
+const EYE = 1.6;
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-export function createViewer(container: HTMLElement, opts: { autoRotate?: boolean | undefined; enableZoom?: boolean | undefined; onReady?: (() => void) | undefined; /** Called when the camera turns: its angle around the model in degrees. */ onTurn?: ((degrees: number) => void) | undefined } = {}): Viewer {
+export function createViewer(container: HTMLElement, opts: { autoRotate?: boolean | undefined; enableZoom?: boolean | undefined; onReady?: (() => void) | undefined; /** Called when the camera turns: its angle around the model in degrees. */ onTurn?: ((degrees: number) => void) | undefined; /** Called when a walk inside starts or ends. */ onWalk?: ((walking: boolean) => void) | undefined; /** Let the building rise from its plan the first time it is shown. */ intro?: boolean | undefined } = {}): Viewer {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -454,9 +639,10 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x000000, 0);
   container.appendChild(renderer.domElement);
-  renderer.domElement.style.display = "block";
-  renderer.domElement.style.width = "100%";
-  renderer.domElement.style.height = "100%";
+  const canvas = renderer.domElement;
+  canvas.style.display = "block";
+  canvas.style.width = "100%";
+  canvas.style.height = "100%";
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -479,22 +665,31 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   const fill = new THREE.DirectionalLight(0xc7d2fe, 0.45);
   fill.position.set(-10, 8, -6);
   scene.add(fill);
+  // Warm interior light: one that follows the person walking, and two for floor lamps. They stay in the scene at zero strength when unused, so turning them on never stalls the picture.
+  const roomLight = new THREE.PointLight(0xffe0b8, 0, 9, 1.5);
+  scene.add(roomLight);
+  const lampLights = [0, 1].map(() => { const l = new THREE.PointLight(0xffc88a, 0, 5.5, 1.8); scene.add(l); return l; });
 
   const groundShade = new THREE.ShadowMaterial({ opacity: 0.2 });
   const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 64), groundShade);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
+  // The ground and sky seen through the windows while walking inside.
+  const yard = new THREE.Mesh(new THREE.CircleGeometry(120, 48), new THREE.MeshStandardMaterial({ color: "#bfc2b6", roughness: 1 }));
+  yard.rotation.x = -Math.PI / 2; yard.position.y = -0.2; yard.receiveShadow = true; yard.visible = false;
+  scene.add(yard);
+  const sky = new THREE.Color("#dde6ee");
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 500);
   camera.position.set(14, 12, 14);
-  const controls = new OrbitControls(camera, renderer.domElement);
+  const controls = new OrbitControls(camera, canvas);
   // A viewer people explore owns its gestures (one finger turns, two fingers zoom); a decorative one lets the page scroll.
-  renderer.domElement.style.touchAction = (opts.enableZoom ?? true) ? "none" : "pan-y";
+  canvas.style.touchAction = (opts.enableZoom ?? true) ? "none" : "pan-y";
   const pageScroll = (event: WheelEvent) => {
     if (!event.ctrlKey && !event.metaKey) event.stopImmediatePropagation();
   };
-  renderer.domElement.addEventListener("wheel", pageScroll, { capture: true, passive: true });
+  canvas.addEventListener("wheel", pageScroll, { capture: true, passive: true });
   controls.enableDamping = true;
   controls.autoRotate = !!opts.autoRotate;
   controls.autoRotateSpeed = 1.1;
@@ -507,21 +702,142 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   const pivot = new THREE.Group();
   scene.add(pivot);
   let content: THREE.Group | null = null;
+  type Storey = { root: THREE.Group; y: number; layout: Layout; furnishings: THREE.Group[] };
+  let storeys: Storey[] = [];
   const parallax = { x: 0, y: 0 };
   const focus = new THREE.Vector3();
   let reach = 8, study: { sun: SunPosition; north: number } | null = null, turned = NaN;
   let goal: number | null = null, framed = false;
   const offset = new THREE.Vector3();
   controls.addEventListener("start", () => { goal = null; });
+
+  // Building stage: walls rise from the plan, then the furnishings arrive.
+  let stage: Stage = 2, rise = opts.intro ? 0.02 : 1, furnish = opts.intro ? 0 : 1;
+  const applyStage = () => {
+    let lamp = 0;
+    for (const l of lampLights) l.intensity = 0;
+    for (const s of storeys) {
+      s.root.scale.y = PX * rise; s.root.position.y = s.y * PX * rise;
+      for (const g of s.furnishings) {
+        const size = (g.userData["size"] as number | undefined) ?? 1;
+        g.visible = furnish > 0.02; g.scale.setScalar(Math.max(0.001, size * (0.6 + 0.4 * furnish)));
+        g.position.y = (1 - furnish) * 14;
+        const glow = g.userData["glow"] as number | undefined, light = lampLights[lamp];
+        if (glow && light) { lamp++; light.position.set(g.position.x * PX, s.y * PX + glow * size * PX, g.position.z * PX); light.intensity = 2.4 * furnish; }
+      }
+    }
+  };
+
+  // Walking inside: the camera stands at eye level and turns in place.
+  let walking = false, yaw = 0, pitch = 0, level = 0, glide: THREE.Vector3 | null = null;
+  const eye = new THREE.Vector3(), drive = { forward: 0, turn: 0 }, look = new THREE.Euler(0, 0, 0, "YXZ");
+  const saved = { position: new THREE.Vector3(), target: new THREE.Vector3() };
+  let tween: { t: number; seconds: number; p0: THREE.Vector3; q0: THREE.Quaternion; f0: number; p1: THREE.Vector3; q1: THREE.Quaternion; f1: number; done: () => void } | null = null;
+  /** A wide interior lens; taller screens open it further so the room still feels as broad. */
+  const walkFov = () => camera.aspect >= 1.2 ? 68 : Math.min(92, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(38)) / camera.aspect)));
+  const aim = (q: THREE.Quaternion) => q.setFromEuler(look.set(pitch, yaw, 0));
+  const facing = (from: THREE.Vector3, to: THREE.Vector3) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(from, to, camera.up));
+  const travel = (p1: THREE.Vector3, q1: THREE.Quaternion, f1: number, seconds: number, done: () => void) => {
+    controls.enabled = false; goal = null;
+    tween = { t: 0, seconds, p0: camera.position.clone(), q0: camera.quaternion.clone(), f0: camera.fov, p1, q1, f1, done };
+  };
+  const orbitTo = (direction: THREE.Vector3) => {
+    const p1 = controls.target.clone().addScaledVector(direction.normalize(), camera.position.distanceTo(controls.target));
+    travel(p1, facing(p1, controls.target), 38, 0.9, () => { controls.enabled = true; controls.update(); });
+  };
+  const storeyAt = (i: number) => storeys[Math.max(0, Math.min(storeys.length - 1, i))];
+  const planPoint = (v: THREE.Vector3) => ({ x: v.x / PX + OFFSET_X, y: v.z / PX + OFFSET_Z });
+  /** Ceilings, open doors, sky and ground belong to the inside view only. */
+  const applyMode = () => {
+    content?.traverse(o => {
+      if (o.userData["ceiling"]) o.visible = walking;
+      if (o.userData["leaf"]) o.rotation.y = walking ? 1.45 : 0;
+    });
+    scene.background = walking ? sky : null;
+    yard.visible = walking; ground.visible = !walking;
+    roomLight.intensity = walking ? 5.5 : 0;
+    renderer.toneMappingExposure = walking ? 1.04 : 0.96;
+  };
+  const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
+  /** The floor point under a screen position, with the storey it belongs to. */
+  const floorUnder = (event: { clientX: number; clientY: number }, only?: number) => {
+    if (!content) return null;
+    const box = canvas.getBoundingClientRect();
+    pointer.set(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1);
+    ray.setFromCamera(pointer, camera);
+    const hit = ray.intersectObject(content, true).find(h => { const m = (h.object as THREE.Mesh).material; return h.object.visible && !(m instanceof THREE.Material && m.transparent); });
+    if (!hit) return null;
+    let index = -1;
+    storeys.forEach((s, i) => { if (Math.abs(hit.point.y - s.y * PX) < 0.12) index = i; });
+    if (index < 0 || (only !== undefined && index !== only)) return null;
+    const s = storeys[index], at = planPoint(hit.point);
+    return s && canStand(s.layout, at.x, at.y) ? { point: hit.point, storey: index, at } : null;
+  };
+  const api: Pick<Viewer, "walk" | "exitWalk"> = {
+    walk(at, storey = 0) {
+      const s = storeyAt(storey);
+      if (!s) return;
+      level = storeys.indexOf(s);
+      if (stage === 0) stage = 2;
+      const room = detectRooms(s.layout).rooms[0];
+      const p = at ?? (room ? { x: room.x, y: room.y } : planPoint(focus));
+      const stand = new THREE.Vector3((p.x - OFFSET_X) * PX, s.y * PX + EYE, (p.y - OFFSET_Z) * PX);
+      if (walking) { glide = stand; return; }
+      saved.position.copy(camera.position); saved.target.copy(controls.target);
+      // Arrive facing the longer way across the house, level with the horizon.
+      const across = new THREE.Vector3(focus.x - stand.x, 0, focus.z - stand.z);
+      if (across.lengthSq() < 0.5) across.set(controls.target.x - camera.position.x, 0, controls.target.z - camera.position.z);
+      yaw = Math.atan2(-across.x, -across.z); pitch = -0.04;
+      walking = true; glide = null; eye.copy(stand); applyMode();
+      travel(stand.clone(), aim(new THREE.Quaternion()), walkFov(), 1.1, () => {});
+      opts.onWalk?.(true);
+    },
+    exitWalk() {
+      if (!walking) return;
+      walking = false; glide = null; drive.forward = drive.turn = 0;
+      travel(saved.position.clone(), facing(saved.position, saved.target), 38, 1, () => { applyMode(); controls.target.copy(saved.target); controls.enabled = true; controls.update(); });
+      opts.onWalk?.(false);
+    },
+  };
+  // Drag to look around; a tap on the floor walks there; a double click from outside steps in.
+  let press: { x: number; y: number; at: number; moved: number } | null = null;
+  const down = (e: PointerEvent) => { if (!walking || tween) return; press = { x: e.clientX, y: e.clientY, at: performance.now(), moved: 0 }; canvas.setPointerCapture(e.pointerId); };
+  const drag = (e: PointerEvent) => {
+    if (!press || !walking) return;
+    const dx = e.clientX - press.x, dy = e.clientY - press.y;
+    press.x = e.clientX; press.y = e.clientY; press.moved += Math.abs(dx) + Math.abs(dy);
+    yaw += dx * 0.0045; pitch = THREE.MathUtils.clamp(pitch + dy * 0.0045, -1.1, 1.1);
+  };
+  const up = (e: PointerEvent) => {
+    const p = press; press = null;
+    if (!p || !walking || p.moved > 8 || performance.now() - p.at > 400) return;
+    const spot = floorUnder(e, level);
+    if (spot) glide = new THREE.Vector3(spot.point.x, eye.y, spot.point.z);
+  };
+  const stepIn = (e: MouseEvent) => { if (walking || tween) return; const spot = floorUnder(e); if (spot) api.walk(spot.at, spot.storey); };
+  const keys = (e: KeyboardEvent) => {
+    if (!walking || (e.target as HTMLElement | null)?.closest?.("input,textarea,select,[contenteditable=true]")) return;
+    const on = e.type === "keydown" ? 1 : 0;
+    if (e.key === "ArrowUp") drive.forward = on; else if (e.key === "ArrowDown") drive.forward = -on;
+    else if (e.key === "ArrowLeft") drive.turn = -on; else if (e.key === "ArrowRight") drive.turn = on;
+    else { if (e.key === "Escape" && on) api.exitWalk(); return; }
+    e.preventDefault();
+  };
+  canvas.addEventListener("pointerdown", down); canvas.addEventListener("pointermove", drag); canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+  if (opts.enableZoom ?? true) canvas.addEventListener("dblclick", stepIn);
+  window.addEventListener("keydown", keys); window.addEventListener("keyup", keys);
+
   /** Frame the model around its centre; `keepAngle` keeps the direction the person is looking from. */
   const fit = (keepAngle: boolean) => {
-    const verticalFov = THREE.MathUtils.degToRad(camera.fov);
+    const verticalFov = THREE.MathUtils.degToRad(38);
     const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * camera.aspect);
     const d = reach / Math.sin(Math.min(verticalFov, horizontalFov) / 2) * 1.2;
     controls.maxDistance = Math.max(60, d * 2);
+    if (walking || tween) { saved.target.copy(focus); saved.position.copy(focus).addScaledVector(offset.set(0.75, 0.7, 0.85).normalize(), d * 1.33); return; }
     if (keepAngle) offset.copy(camera.position).sub(controls.target).normalize(); else offset.set(0.75, 0.7, 0.85).normalize();
     controls.target.copy(focus);
-    camera.position.copy(focus).addScaledVector(offset, d * 1.33);
+    // A decorative model fills its frame; one people explore keeps room to turn.
+    camera.position.copy(focus).addScaledVector(offset, d * ((opts.enableZoom ?? true) ? 1.33 : 0.95));
     goal = null;
   };
   const light = () => {
@@ -529,43 +845,79 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
     const span = Math.max(14, reach * 1.6);
     sun.shadow.camera.left = sun.shadow.camera.bottom = -span; sun.shadow.camera.right = sun.shadow.camera.top = span;
     sun.shadow.camera.far = span * 8; sun.shadow.camera.updateProjectionMatrix();
-    if (!study) { sun.position.set(focus.x + 10, 18, focus.z + 8); sun.intensity = 2.6; sun.color.set(0xfff1dc); fill.intensity = 0.45; groundShade.opacity = 0.2; return; }
+    if (!study) { sun.position.set(focus.x + 10, 18, focus.z + 8); sun.intensity = 2.6; sun.color.set(0xfff1dc); fill.intensity = 0.45; groundShade.opacity = 0.2; sky.set("#dde6ee"); return; }
     const el = THREE.MathUtils.degToRad(Math.max(study.sun.elevation, 1)), az = THREE.MathUtils.degToRad(study.sun.azimuth + study.north), d = span * 2.5;
     sun.position.set(focus.x + Math.cos(el) * Math.sin(az) * d, Math.sin(el) * d, focus.z - Math.cos(el) * Math.cos(az) * d);
     const day = THREE.MathUtils.clamp(study.sun.elevation / 12, 0, 1), high = THREE.MathUtils.clamp(study.sun.elevation / 45, 0, 1);
     sun.intensity = 3 * day; sun.color.set(0xff9a4d).lerp(new THREE.Color(0xfff7ea), high);
     fill.intensity = 0.15 + 0.25 * day; groundShade.opacity = 0.1 + 0.25 * day;
+    sky.set("#1c2230").lerp(new THREE.Color("#f0c9a4"), day).lerp(new THREE.Color("#dde6ee"), high);
   };
 
   const resize = () => {
     const w = container.clientWidth || 1, h = container.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    if (walking && !tween) camera.fov = walkFov();
     camera.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(resize);
   ro.observe(container);
   resize();
 
-  let raf = 0, ready = false;
+  let raf = 0, ready = false, last = performance.now();
   const loop = () => {
     raf = requestAnimationFrame(loop);
+    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
     pivot.rotation.y += (parallax.x * 0.25 - pivot.rotation.y) * 0.05;
     pivot.rotation.x += (parallax.y * 0.08 - pivot.rotation.x) * 0.05;
-    if (goal !== null) {
-      offset.copy(camera.position).sub(controls.target);
-      const length = offset.length(), next = length + (goal - length) * 0.2;
-      camera.position.copy(controls.target).addScaledVector(offset, next / length);
-      if (Math.abs(goal - next) < 0.01) goal = null;
+    const riseTo = stage === 0 ? 0.02 : 1, furnishTo = stage === 2 && rise > 0.9 ? 1 : 0;
+    if (content && (rise !== riseTo || furnish !== furnishTo)) {
+      rise += (riseTo - rise) * Math.min(1, dt * 3.4); furnish += (furnishTo - furnish) * Math.min(1, dt * 5);
+      if (Math.abs(rise - riseTo) < 0.004) rise = riseTo;
+      if (Math.abs(furnish - furnishTo) < 0.004) furnish = furnishTo;
+      applyStage();
     }
-    controls.update();
-    if (opts.onTurn) { const a = Math.round(THREE.MathUtils.radToDeg(controls.getAzimuthalAngle()) * 2) / 2; if (a !== turned) { turned = a; opts.onTurn(a); } }
+    if (tween) {
+      tween.t = Math.min(1, tween.t + dt / tween.seconds);
+      const k = ease(tween.t);
+      camera.position.lerpVectors(tween.p0, tween.p1, k); camera.quaternion.slerpQuaternions(tween.q0, tween.q1, k);
+      camera.fov = tween.f0 + (tween.f1 - tween.f0) * k; camera.updateProjectionMatrix();
+      if (tween.t >= 1) { const done = tween.done; tween = null; done(); }
+    } else if (walking) {
+      yaw -= drive.turn * 1.5 * dt;
+      const s = storeyAt(level);
+      if (drive.forward && s) {
+        glide = null;
+        const step = drive.forward * 2.3 * dt, nx = eye.x - Math.sin(yaw) * step, nz = eye.z - Math.cos(yaw) * step;
+        const free = (x: number, z: number) => canStand(s.layout, x / PX + OFFSET_X, z / PX + OFFSET_Z);
+        // Slide along a wall instead of stopping dead against it.
+        if (free(nx, nz)) eye.set(nx, eye.y, nz); else if (free(nx, eye.z)) eye.x = nx; else if (free(eye.x, nz)) eye.z = nz;
+      }
+      if (glide) {
+        const gap = offset.copy(glide).sub(eye), far = gap.length(), move = Math.min(far, (2.2 + far * 2.2) * dt);
+        if (far < 0.02) { eye.copy(glide); glide = null; } else eye.addScaledVector(gap, move / far);
+      }
+      camera.position.copy(eye); aim(camera.quaternion);
+      roomLight.position.set(eye.x, eye.y + 0.9, eye.z);
+    } else {
+      if (goal !== null) {
+        offset.copy(camera.position).sub(controls.target);
+        const length = offset.length(), next = length + (goal - length) * 0.2;
+        camera.position.copy(controls.target).addScaledVector(offset, next / length);
+        if (Math.abs(goal - next) < 0.01) goal = null;
+      }
+      controls.update();
+    }
+    if (opts.onTurn) { const a = Math.round(THREE.MathUtils.radToDeg(walking && !tween ? yaw : controls.getAzimuthalAngle()) * 2) / 2; if (a !== turned) { turned = a; opts.onTurn(a); } }
     renderer.render(scene, camera);
     if (!ready && content) { ready = true; opts.onReady?.(); }
   };
   loop();
 
   return {
+    ...api,
     setLayout(layout, preset, refit = false, floorPreset = "oak", stack) {
       if (content) { pivot.remove(content); disposeTree(content); }
       let root: THREE.Group, center: THREE.Vector3, radius: number;
@@ -573,24 +925,39 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
         // Stack every floor one storey apart so the whole building is visible.
         const all = new THREE.Group(); const box3 = new THREE.Box3();
         const elevations = storeyElevations(stack, WALL_H);
-        stack.forEach((l, i) => { const b = buildLayoutGroup(l, preset, floorPreset); b.root.position.y = (elevations[i] ?? 0) * PX; all.add(b.root); });
+        storeys = stack.map((l, i) => { const b = buildLayoutGroup(l, preset, floorPreset), y = elevations[i] ?? 0; b.root.position.y = y * PX; all.add(b.root); return { root: b.root, y, layout: l, furnishings: b.furnishings }; });
         box3.setFromObject(all); const size = box3.getSize(new THREE.Vector3());
         root = all; center = box3.getCenter(new THREE.Vector3()); radius = size.length() / 2;
-      } else ({ root, center, radius } = buildLayoutGroup(layout, preset, floorPreset));
+      } else {
+        const b = buildLayoutGroup(layout, preset, floorPreset);
+        ({ root, center, radius } = b);
+        storeys = [{ root, y: 0, layout, furnishings: b.furnishings }];
+      }
       content = root;
       pivot.add(root);
+      applyStage(); applyMode();
+      level = Math.min(level, storeys.length - 1);
       const moved = center.clone().sub(focus);
       focus.copy(center); reach = Math.max(radius, 2); light();
       if (refit) fit(framed);
       // Follow the model when its centre shifts, so turning always stays around the house.
-      else { controls.target.add(moved); camera.position.add(moved); }
+      else if (!walking && !tween) { controls.target.add(moved); camera.position.add(moved); }
       framed = true;
     },
     zoomBy(factor) {
+      if (walking || tween) return;
       const current = goal ?? camera.position.distanceTo(controls.target);
       goal = THREE.MathUtils.clamp(current * factor, controls.minDistance, controls.maxDistance);
     },
-    resetView() { fit(false); },
+    resetView() { if (!walking && !tween) fit(false); },
+    steer(forward, turn) { drive.forward = forward; drive.turn = turn; },
+    setStage(next) {
+      if (next === stage) return;
+      const before = stage; stage = next;
+      if (walking || tween) return;
+      if (next === 0) orbitTo(new THREE.Vector3(0, Math.cos(0.07), Math.sin(0.07)));
+      else if (before === 0) orbitTo(new THREE.Vector3(0.75, 0.7, 0.85));
+    },
     setAutoRotate(on) { controls.autoRotate = on; },
     setParallax(x, y) { parallax.x = x; parallax.y = y; },
     setSun(position, north) { study = position ? { sun: position, north } : null; light(); },
@@ -598,10 +965,13 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
       cancelAnimationFrame(raf);
       ro.disconnect();
       controls.dispose();
-      renderer.domElement.removeEventListener("wheel", pageScroll, true);
+      canvas.removeEventListener("wheel", pageScroll, true);
+      canvas.removeEventListener("pointerdown", down); canvas.removeEventListener("pointermove", drag); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("pointercancel", up);
+      canvas.removeEventListener("dblclick", stepIn);
+      window.removeEventListener("keydown", keys); window.removeEventListener("keyup", keys);
       if (content) disposeTree(content);
       environmentTarget.dispose();
-      disposeTree(ground);
+      disposeTree(ground); disposeTree(yard);
       pmrem.dispose();
       renderer.dispose();
       renderer.domElement.remove();
