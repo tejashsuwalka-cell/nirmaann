@@ -54,5 +54,5 @@ use the editor.
 - Door hinge mirroring comes from src/lib/door-geometry.ts in canvas, SVG and 3D; vertical sheet dimensions rotate along the wall to remain legible.
 - Audit enclosure checks require a connected non-zero-area perimeter cycle as well as the minimum wall count; status colours follow passed, not score alone.
 - Import validates openings with openingPosition; 3D scale derives from GRID_SIZE and stack elevations clear actual wall heights via storey-geometry.ts.
-- Zoomable 3D viewers use `touch-action: none` and re-centre on model change; editor tools stay in sticky `.editor-toolbar`.
+- Zoomable 3D viewers own touch gestures; editor tools stay sticky.
 <!-- AGENT-MEMORY:END -->
