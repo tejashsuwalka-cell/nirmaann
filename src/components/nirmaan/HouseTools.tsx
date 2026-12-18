@@ -40,7 +40,7 @@ export function AiDialog({ open, onOpenChange, busy, hasHouse, canEdit, onSubmit
 }
 
 /** What auto-fix or the AI just did, and what still needs the owner's decision. */
-export function ReportDialog({ report, onClose, onUndo }: { report: HouseReport | null; onClose: () => void; onUndo?: (() => void) | undefined }) {
+export function ReportDialog({ report, onClose, onUndo, canUndo }: { report: HouseReport | null; onClose: () => void; onUndo?: (() => void) | undefined; /** Whether there is something to go back to. */ canUndo: boolean }) {
   const flaws = report?.remaining.filter(i => i.severity === "flaw") ?? [], advice = report?.remaining.filter(i => i.severity === "advice") ?? [];
   return <Dialog open={!!report} onOpenChange={v => { if (!v) onClose(); }}><DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-md">
     {report && <>
@@ -50,7 +50,7 @@ export function ReportDialog({ report, onClose, onUndo }: { report: HouseReport 
         {flaws.length > 0 && <section aria-label="Needs your decision"><h3 className="mb-2 font-mono text-[10px] text-muted-foreground">NEEDS YOUR DECISION · {flaws.length}</h3><ul className="space-y-1.5">{flaws.map((c, i) => <li key={i} className="flex gap-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" /><span>{c.message}</span></li>)}</ul></section>}
         {advice.length > 0 && <section aria-label="Suggestions"><h3 className="mb-2 font-mono text-[10px] text-muted-foreground">SUGGESTIONS · {advice.length}</h3><ul className="space-y-1 text-sm text-muted-foreground">{advice.map((c, i) => <li key={i}>{c.message}</li>)}</ul></section>}
       </div>
-      <div className="flex justify-end gap-2 pt-2">{onUndo && report.changes.length > 0 && <Button variant="outline" onClick={onUndo}><Undo2 />Undo these changes</Button>}<Button onClick={onClose}>Done</Button></div>
+      <div className="flex justify-end gap-2 pt-2">{onUndo && canUndo && <Button variant="outline" onClick={onUndo}><Undo2 />Undo these changes</Button>}<Button onClick={onClose}>Done</Button></div>
     </>}
   </DialogContent></Dialog>;
 }

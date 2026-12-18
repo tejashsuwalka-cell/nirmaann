@@ -152,13 +152,17 @@ function Editor() {
     const next = layouts.map((l, i) => ({ id: allFloors[i]?.id ?? `floor_${Date.now()}_${i}`, name: floorName(i), layout: l }));
     const at = Math.min(active, next.length - 1), shown = next[at];
     if (!shown) return;
-    setFloors(next); setActive(at); history.reset(shown.layout); setSelected(null); setTool("select");
+    // The floor being edited keeps its own Undo steps; only a floor that no longer exists starts afresh.
+    setFloors(next); setActive(at); if (at === active) history.update(shown.layout); else history.reset(shown.layout); setSelected(null); setTool("select");
     if (outside) patchSettings({ outside: { ...settings.outside, ...outside } });
   };
   const undoHouseChange = () => {
     const before = undoHouse?.floors[undoHouse.active];
-    if (undoHouse && before) { setFloors(undoHouse.floors); setActive(undoHouse.active); history.reset(before.layout); setSettings(undoHouse.settings); setUndoHouse(null); }
-    else history.back();
+    if (undoHouse && before) {
+      setFloors(undoHouse.floors); setSettings(undoHouse.settings);
+      if (undoHouse.active === active && history.canUndo) history.back(); else { setActive(undoHouse.active); history.reset(before.layout); }
+      setUndoHouse(null);
+    } else history.back();
     setSelected(null); setReport(null); toast.success("Changes undone");
   };
   /** Check the house against the rules and repair what can be repaired. Quiet runs (before a preview) only speak up when something changed. */
@@ -188,9 +192,9 @@ function Editor() {
     } catch (e) { toast.error(e instanceof Error && e.message.length < 120 ? e.message : "The AI builder could not finish. Please try again."); }
     finally { setAiBusy(false); }
   };
-  const switchFloor = (i: number) => { const floor = allFloors[i]; if (scanning || i === active || !floor) return; setFloors(allFloors); setActive(i); history.reset(floor.layout); setSelected(null); setTool("select"); };
-  const addFloor = () => { if (scanning) return; const next = [...allFloors, { id: `floor_${Date.now()}`, name: floorName(allFloors.length), layout: { ...emptyLayout(), walls: layout.walls.map(w => ({ ...w })) } }]; setFloors(next); setActive(next.length - 1); const added = next.at(-1); if (added) history.reset(added.layout); setSelected(null); toast.success("New floor added with the walls of the floor below"); };
-  const removeFloor = () => { const floor = allFloors[active]; if (scanning || active === 0 || !floor || !confirm(`Delete ${floor.name}?`)) return; const next = allFloors.filter((_, i) => i !== active).map((f, i) => i === 0 ? f : { ...f, name: floorName(i) }); setFloors(next); setActive(active - 1); const below = next[active - 1]; if (below) history.reset(below.layout); setSelected(null); };
+  const switchFloor = (i: number) => { const floor = allFloors[i]; if (scanning || i === active || !floor) return; setUndoHouse(null); setFloors(allFloors); setActive(i); history.reset(floor.layout); setSelected(null); setTool("select"); };
+  const addFloor = () => { if (scanning) return; setUndoHouse(null); const next = [...allFloors, { id: `floor_${Date.now()}`, name: floorName(allFloors.length), layout: { ...emptyLayout(), walls: layout.walls.map(w => ({ ...w })) } }]; setFloors(next); setActive(next.length - 1); const added = next.at(-1); if (added) history.reset(added.layout); setSelected(null); toast.success("New floor added with the walls of the floor below"); };
+  const removeFloor = () => { const floor = allFloors[active]; if (scanning || active === 0 || !floor || !confirm(`Delete ${floor.name}?`)) return; setUndoHouse(null); const next = allFloors.filter((_, i) => i !== active).map((f, i) => i === 0 ? f : { ...f, name: floorName(i) }); setFloors(next); setActive(active - 1); const below = next[active - 1]; if (below) history.reset(below.layout); setSelected(null); };
 
   useEffect(() => { if (!loading && !user) nav({ to: "/login" }); }, [loading, user, nav]);
   useEffect(() => {
@@ -207,7 +211,8 @@ function Editor() {
     return () => { active = false; };
   }, [userId, projectId, retry, history.reset]);
 
-  const update = history.update;
+  // Any ordinary edit makes the kept whole-house copy stale, so it is dropped.
+  const update = useCallback((value: Layout) => { setUndoHouse(null); history.update(value); }, [history.update]);
   const save = useCallback(async () => {
     if (saving) return;
     const snapshot = latest.current; setSaving(true);
@@ -231,7 +236,7 @@ function Editor() {
   const selDoor = layout.doors.find(d => d.id === selected);
   const selWindow = layout.windows.find(w => w.id === selected);
   const deleteSelected = useCallback(() => { if (selected) { update(removeItem(layout, selected)); setSelected(null); } }, [selected, layout, update]);
-  const back = useCallback(() => { history.back(); setSelected(null); setTool("select"); }, [history.back]);
+  const back = () => { if (undoHouse) undoHouseChange(); else history.back(); setSelected(null); setTool("select"); };
   const forward = useCallback(() => { history.forward(); setSelected(null); setTool("select"); }, [history.forward]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -413,7 +418,7 @@ function Editor() {
     </main>{scanning && <div className="absolute inset-0 z-10 flex items-start justify-center bg-background/90 pt-20"><LoadingStatus label="Reading blueprint" /></div>}</div>
     <AuditDrawer result={audit} onClose={() => setAudit(null)} />
     <AiDialog open={aiOpen} onOpenChange={setAiOpen} busy={aiBusy} left={aiLeft} hasHouse={allFloors.some(f => f.layout.walls.length > 0)} canEdit={!!describeHouse(allFloors.map(f => f.layout))?.program.floors.some(f => f.rooms.length)} onSubmit={askAi} />
-    <ReportDialog report={report} onClose={() => setReport(null)} onUndo={undoHouseChange} />
+    <ReportDialog report={report} onClose={() => setReport(null)} onUndo={undoHouseChange} canUndo={!!undoHouse || (!!report?.changes.length && history.canUndo)} />
     {presenting && <Presentation name={name || "Untitled Project"} floors={allFloors} settings={settings} onOutside={outside => patchSettings({ outside })} units={units} business={profile?.business_name} logo={profile?.logo} onClose={() => setPresenting(false)} />}
     <Dialog open={shareOpen} onOpenChange={setShareOpen}><DialogContent className="sm:max-w-md">
       <DialogHeader><DialogTitle className="font-display text-3xl font-medium">Share with a client</DialogTitle><DialogDescription>Anyone with the link can look around this plan in 2D and 3D on their phone or computer. They cannot change it and need no account.</DialogDescription></DialogHeader>
