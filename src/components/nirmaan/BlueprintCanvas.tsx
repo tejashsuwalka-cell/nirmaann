@@ -56,6 +56,14 @@ function drawFurniture(ctx: CanvasRenderingContext2D, f: FurnitureItem, selected
     ctx.beginPath(); ctx.arc(0, 0, w / 2, 0, Math.PI * 2); ctx.fillStyle = C.leaf; ctx.fill();
     ctx.lineWidth = 2.5; ctx.strokeStyle = C.pot; ctx.stroke();
     ctx.beginPath(); ctx.arc(-1.5, -1.5, 2.5, 0, Math.PI * 2); ctx.fillStyle = C.leafDark; ctx.fill();
+  } else if (f.type === "car") {
+    // Plan view of a car, nose to the right: body, cabin glass, mirrors and wheels.
+    for (const x of [-w / 2 + 12, w / 2 - 22]) for (const y of [-d / 2 - 1, d / 2 - 2]) rr(x, y, 10, 3, 1, C.ink);
+    rr(-w / 2, -d / 2, w, d, 9, C.bg, C.ink);
+    rr(-w / 2 + 18, -d / 2 + 4, 42, d - 8, 5, C.glass, C.ink);
+    rr(-w / 2 + 28, -d / 2 + 6, 22, d - 12, 3, C.bg, C.ink);
+    rr(w / 2 - 34, -d / 2 - 3, 4, 3, 1, C.ink); rr(w / 2 - 34, d / 2, 4, 3, 1, C.ink);
+    rr(w / 2 - 3, -d / 2 + 5, 2, 6, 1, C.ink); rr(w / 2 - 3, d / 2 - 11, 2, 6, 1, C.ink);
   } else {
     rr(-w / 2, -d / 2, w, d, 2, C.wood, C.ink);
     rr(-w / 2 + 3, -d / 2 + 1, w - 6, 3, 1, C.ink);
@@ -158,14 +166,20 @@ export function BlueprintCanvas({ layout: savedLayout, onChange, tool, selectedI
       const ang = s && s.dist < 40 ? s.angle : 0;
       ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(ang);
       ctx.fillStyle = C.bg; ctx.fillRect(-d.width / 2, -(s?.wall.thickness ?? 14) / 2 - 1, d.width, (s?.wall.thickness ?? 14) + 2);
-      ctx.scale(doorMirror(d.swing), 1);
-      ctx.strokeStyle = C.swing; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.moveTo(-d.width / 2, 0); ctx.arc(-d.width / 2, 0, d.width, 0, -Math.PI / 2, true); ctx.stroke(); ctx.setLineDash([]);
-      ctx.beginPath(); ctx.moveTo(-d.width / 2, 0); ctx.lineTo(-d.width / 2, -d.width); ctx.lineWidth = 3; ctx.strokeStyle = C.door; ctx.stroke();
+      if (d.kind === "garage") {
+        // An overhead garage door: the closed door across the opening, and its track drawn dashed inside.
+        ctx.strokeStyle = C.door; ctx.lineWidth = 3; ctx.strokeRect(-d.width / 2, -2, d.width, 4);
+        ctx.strokeStyle = C.swing; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.strokeRect(-d.width / 2, -Math.min(44, d.width * 0.8), d.width, Math.min(44, d.width * 0.8)); ctx.setLineDash([]);
+      } else {
+        ctx.scale(doorMirror(d.swing), 1);
+        ctx.strokeStyle = C.swing; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(-d.width / 2, 0); ctx.arc(-d.width / 2, 0, d.width, 0, -Math.PI / 2, true); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(-d.width / 2, 0); ctx.lineTo(-d.width / 2, -d.width); ctx.lineWidth = 3; ctx.strokeStyle = C.door; ctx.stroke();
+      }
       ctx.restore();
       ctx.beginPath(); ctx.arc(d.x, d.y, 9, 0, Math.PI * 2); ctx.fillStyle = C.door; ctx.fill();
       if (d.id === selectedId) { ctx.strokeStyle = C.sel; ctx.lineWidth = 3; ctx.stroke(); }
-      ctx.fillStyle = C.bg; ctx.font = "700 10px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("D", d.x, d.y + 0.5);
+      ctx.fillStyle = C.bg; ctx.font = "700 10px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(d.kind === "garage" ? "G" : "D", d.x, d.y + 0.5);
     }
     for (const f of layout.furniture) drawFurniture(ctx, f, f.id === selectedId);
 

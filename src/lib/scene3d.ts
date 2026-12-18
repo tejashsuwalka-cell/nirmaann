@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Door, FurnitureItem, Layout, WindowItem } from "./layout-types";
 import { FURNITURE_SIZE, GRID_SIZE, OFFSET_X, OFFSET_Z, nearestWall } from "./geometry";
 import { windowBounds } from './window-geometry';
@@ -24,8 +25,8 @@ function surfaceColor(token: string) {
   return new THREE.Color().setRGB((pixel[0] ?? 0) / 255, (pixel[1] ?? 0) / 255, (pixel[2] ?? 0) / 255, THREE.SRGBColorSpace);
 }
 export const MATERIAL_PRESETS: Record<MaterialPreset, { label: string; color: string; metalness: number; roughness: number; transmission: number; ior?: number }> = {
-  oak: { label: "Minimal White (Oak)", color: "#ffffff", metalness: 0.05, roughness: 0.4, transmission: 0 },
-  concrete: { label: "Polished Concrete", color: "#e2e8f0", metalness: 0.1, roughness: 0.6, transmission: 0 },
+  oak: { label: "Minimal White (Oak)", color: "#f4f2ee", metalness: 0, roughness: 0.88, transmission: 0 },
+  concrete: { label: "Polished Concrete", color: "#c9cbcc", metalness: 0.05, roughness: 0.62, transmission: 0 },
   glass: { label: "Architectural Glass", color: "#93c5fd", metalness: 0.1, roughness: 0.1, transmission: 0.85, ior: 1.5 },
   sage: { label: "Sage paint", color: "", metalness: 0, roughness: 0.85, transmission: 0 },
   brick: { label: "Terracotta brick", color: "", metalness: 0, roughness: 0.95, transmission: 0 },
@@ -34,105 +35,213 @@ export const MATERIAL_PRESETS: Record<MaterialPreset, { label: string; color: st
 
 const WALL_H = 56;
 const DOOR_H = 44;
-const SILL_H = 18;
-const WIN_TOP = 44;
 const PX = 1 / GRID_SIZE;
 
-const std = (color: string, roughness = 0.6, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+// Surface detail is painted once into small canvases and reused by every model, so nothing is downloaded.
+type Paint = (ctx: CanvasRenderingContext2D, size: number, rand: () => number) => void;
+const sharedTextures = new Map<string, THREE.CanvasTexture>();
+function surface(key: string, size: number, paint: Paint, repeat = 1, colour = true) {
+  const hit = sharedTextures.get(key);
+  if (hit) return hit;
+  const canvas = document.createElement("canvas"); canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  let seed = 7;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  if (ctx) paint(ctx, size, rand);
+  const t = new THREE.CanvasTexture(canvas);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = 4;
+  if (colour) t.colorSpace = THREE.SRGBColorSpace;
+  t.userData["shared"] = true;
+  sharedTextures.set(key, t);
+  return t;
+}
+const speckle: Paint = (ctx, size, rand) => {
+  const img = ctx.createImageData(size, size);
+  for (let i = 0; i < img.data.length; i += 4) { const v = 150 + rand() * 90; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+};
+const weave: Paint = (ctx, size, rand) => {
+  for (let y = 0; y < size; y += 4) for (let x = 0; x < size; x += 4) {
+    const v = ((x + y) / 4) % 2 ? 150 : 205; const n = v + rand() * 40 - 20;
+    ctx.fillStyle = `rgb(${n},${n},${n})`; ctx.fillRect(x, y, 4, 4);
+  }
+};
+const woodGrain: Paint = (ctx, size, rand) => {
+  ctx.fillStyle = "#f3f0ec"; ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 90; i++) {
+    const y = rand() * size, h = 0.6 + rand() * 2.2;
+    ctx.fillStyle = `rgba(70,45,25,${0.04 + rand() * 0.12})`;
+    ctx.fillRect(0, y, size, h);
+  }
+  for (let i = 0; i < 5; i++) { ctx.strokeStyle = "rgba(60,38,20,0.12)"; ctx.lineWidth = 1.2; ctx.beginPath(); const y = rand() * size; ctx.moveTo(0, y); ctx.bezierCurveTo(size / 3, y + 9, size * 0.66, y - 9, size, y); ctx.stroke(); }
+};
+const brickwork: Paint = (ctx, size, rand) => {
+  ctx.fillStyle = "#cfc6b8"; ctx.fillRect(0, 0, size, size);
+  const bw = size / 4, bh = size / 12;
+  for (let r = 0; r < 12; r++) for (let c = -1; c < 4; c++) {
+    const l = 44 + rand() * 12, s = 42 + rand() * 14, h = 14 + rand() * 8;
+    ctx.fillStyle = `hsl(${h},${s}%,${l}%)`;
+    ctx.fillRect(c * bw + (r % 2) * bw / 2 + 1.5, r * bh + 1.5, bw - 3, bh - 3);
+  }
+  for (let i = 0; i < 900; i++) { ctx.fillStyle = `rgba(40,20,10,${rand() * 0.1})`; ctx.fillRect(rand() * size, rand() * size, 2, 2); }
+};
+const fabricBump = () => surface("weave", 128, weave, 7, false);
+const plasterBump = () => surface("speckle", 128, speckle, 1, false);
+const woodMap = () => surface("wood", 256, woodGrain, 1);
 
-function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z);
-  m.castShadow = true;
-  m.receiveShadow = true;
+const std = (color: string, roughness = 0.6, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+const cloth = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.96, bumpMap: fabricBump(), bumpScale: 1.4 });
+const timber = (color: string, roughness = 0.5) => new THREE.MeshStandardMaterial({ color, roughness, map: woodMap() });
+
+function lit<T extends THREE.Mesh>(m: T, x: number, y: number, z: number) {
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
   return m;
 }
-function cyl(rt: number, rb: number, h: number, mat: THREE.Material, x = 0, y = 0, z = 0, seg = 20) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
-  m.position.set(x, y, z);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  return m;
+const box = (w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0) => lit(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat), x, y, z);
+/** A box with softened edges, for upholstery and anything a hand would touch. */
+const soft = (w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0, r = 1) =>
+  lit(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), mat), x, y, z);
+const cyl = (rt: number, rb: number, h: number, mat: THREE.Material, x = 0, y = 0, z = 0, seg = 24) => lit(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat), x, y, z);
+/** A wall block whose surface pattern keeps its real size and lines up along the wall. */
+function wallBox(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, along = 0, up = 0) {
+  const g = new THREE.BoxGeometry(w, h, d), uv = g.getAttribute("uv"), TILE = 20;
+  const faces: [number, number][] = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let i = 0; i < uv.count; i++) {
+    const [a, b] = faces[i >> 2] ?? [w, h];
+    uv.setXY(i, (along + uv.getX(i) * a) / TILE, (up + uv.getY(i) * b) / TILE);
+  }
+  return lit(new THREE.Mesh(g, mat), x, y, z);
 }
 
 function wallMaterial(p: MaterialPreset) {
   const c = MATERIAL_PRESETS[p];
-  return new THREE.MeshPhysicalMaterial({
-    color: c.color || surfaceColor(`--surface-wall-${p}`), metalness: c.metalness, roughness: c.roughness,
-    transmission: c.transmission, ior: c.ior ?? 1.5, thickness: 4,
-    transparent: c.transmission > 0, opacity: c.transmission > 0 ? 0.92 : 1,
-  });
+  if (c.transmission > 0) return new THREE.MeshPhysicalMaterial({ color: c.color, metalness: c.metalness, roughness: c.roughness, transmission: c.transmission, ior: c.ior ?? 1.5, thickness: 4, transparent: true, opacity: 0.92 });
+  if (p === "brick") return new THREE.MeshStandardMaterial({ map: surface("brick", 256, brickwork), roughness: c.roughness, bumpMap: plasterBump(), bumpScale: 0.6 });
+  return new THREE.MeshStandardMaterial({ color: c.color || surfaceColor(`--surface-wall-${p}`), metalness: c.metalness, roughness: c.roughness, bumpMap: plasterBump(), bumpScale: p === "concrete" ? 0.25 : 0.45 });
 }
 
 function buildSofa() {
   const g = new THREE.Group();
   const { w, d } = FURNITURE_SIZE.sofa;
-  const fabric = std("#4f5b93", 0.9), cushion = std("#6370ad", 0.95), leg = std("#3f2a1d", 0.5);
-  g.add(box(w, 4, d, fabric, 0, 4, 0));
-  for (const [x, z] of [[-w / 2 + 2, -d / 2 + 2], [w / 2 - 2, -d / 2 + 2], [-w / 2 + 2, d / 2 - 2], [w / 2 - 2, d / 2 - 2]]) g.add(cyl(0.8, 0.6, 2, leg, x, 1, z));
+  const fabric = cloth("#aaa399"), cushion = cloth("#bdb6ab"), accent = cloth("#6f7c73"), leg = std("#1d1d1f", 0.4, 0.6);
+  for (const [x, z] of [[-w / 2 + 2.5, -d / 2 + 2.5], [w / 2 - 2.5, -d / 2 + 2.5], [-w / 2 + 2.5, d / 2 - 2.5], [w / 2 - 2.5, d / 2 - 2.5]] as const) g.add(cyl(0.45, 0.35, 2.6, leg, x, 1.3, z, 10));
+  g.add(soft(w, 3.6, d, fabric, 0, 4.3, 0, 1.2));
+  g.add(soft(w - 7, 9.5, 3.6, fabric, 0, 10.4, -d / 2 + 1.8, 1.5));
+  for (const s of [-1, 1]) g.add(soft(3.9, 8.6, d, fabric, s * (w / 2 - 1.95), 7, 0, 1.7));
   const cw = (w - 8) / 3;
-  for (let i = 0; i < 3; i++) g.add(box(cw - 0.6, 3, d - 5, cushion, -w / 2 + 4 + cw / 2 + i * cw, 7.5, 2.2));
-  g.add(box(w, 9, 4, fabric, 0, 10.5, -d / 2 + 2));
-  g.add(box(4, 7, d, fabric, -w / 2 + 2, 8.5, 0));
-  g.add(box(4, 7, d, fabric, w / 2 - 2, 8.5, 0));
+  for (let i = 0; i < 3; i++) {
+    const x = -w / 2 + 4 + cw / 2 + i * cw;
+    g.add(soft(cw - 0.3, 3.3, d - 5.6, cushion, x, 7.5, 1.7, 1.3));
+    const back = soft(cw - 0.6, 7.2, 2.8, cushion, x, 12.2, -d / 2 + 4.9, 1.3);
+    back.rotation.x = -0.14;
+    g.add(back);
+  }
+  const pillow = soft(5.6, 5.6, 2, accent, -w / 2 + 7.4, 11.6, -d / 2 + 7.6, 0.9);
+  pillow.rotation.set(-0.3, 0.35, 0.1);
+  g.add(pillow);
   return g;
 }
 function buildBed() {
   const g = new THREE.Group();
   const { w, d } = FURNITURE_SIZE.bed;
-  const wood = std("#a0714a", 0.55), mattress = std("#f8fafc", 0.9), duvet = std("#64748b", 0.95), pillow = std("#ffffff", 1);
-  g.add(box(w, 4, d, wood, 0, 3, 0));
-  g.add(box(w, 14, 2, wood, 0, 8, -d / 2 + 1));
-  g.add(box(w - 2, 4, d - 4, mattress, 0, 7, 1));
-  g.add(box(w - 1.6, 1.4, d * 0.58, duvet, 0, 9.6, d * 0.2));
-  g.add(box(w - 1.6, 1.8, 3, duvet, 0, 9.8, d * 0.2 - d * 0.29));
-  g.add(box(w / 2 - 4, 2.4, 6, pillow, -w / 4, 10.2, -d / 2 + 7));
-  g.add(box(w / 2 - 4, 2.4, 6, pillow, w / 4, 10.2, -d / 2 + 7));
+  const wood = timber("#b08a62"), linen = cloth("#e4dfd5"), white = cloth("#f5f3ef"), head = cloth("#8f8b84"), throwMat = cloth("#7c867d");
+  for (const [x, z] of [[-w / 2 + 1.5, -d / 2 + 1.5], [w / 2 - 1.5, -d / 2 + 1.5], [-w / 2 + 1.5, d / 2 - 1.5], [w / 2 - 1.5, d / 2 - 1.5]] as const) g.add(box(1.6, 2.6, 1.6, wood, x, 1.3, z));
+  g.add(box(w, 2.6, d, wood, 0, 3.8, 0));
+  g.add(soft(w + 1, 17, 2.4, head, 0, 10.6, -d / 2 + 1.2, 1.1));
+  g.add(soft(w - 1.6, 4.6, d - 3.8, white, 0, 7.3, 1, 1.5));
+  g.add(soft(w - 1, 1.9, d * 0.62, linen, 0, 9.6, d / 2 - d * 0.31 - 0.6, 0.9));
+  g.add(soft(w - 0.7, 1, 7.5, throwMat, 0, 10.5, d / 2 - 6.5, 0.45));
+  for (const s of [-1, 1]) {
+    const pillow = soft(w / 2 - 3.2, 2.7, 7.2, white, s * w / 4, 10.5, -d / 2 + 7.4, 1.3);
+    pillow.rotation.x = -0.16;
+    g.add(pillow);
+  }
   return g;
 }
 function buildPlant() {
   const g = new THREE.Group();
-  const pot = std("#c2410c", 0.8), soil = std("#3f2a1d", 1), leaf = std("#15803d", 0.7), leaf2 = std("#22a35a", 0.7);
-  g.add(cyl(5, 3.6, 9, pot, 0, 4.5, 0));
-  g.add(cyl(4.6, 4.6, 0.4, soil, 0, 9, 0));
-  const blobs: [number, number, number, number][] = [[0, 15, 0, 4.5], [-2.8, 13, 1.5, 3.2], [2.6, 13.5, -1.2, 3.4], [1, 18.5, 1, 3], [-1.5, 17, -1.8, 2.8]];
-  blobs.forEach(([x, y, z, r], i) => {
-    const s = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), i % 2 ? leaf2 : leaf);
-    s.position.set(x, y, z);
-    s.castShadow = true;
-    g.add(s);
-  });
-  g.add(cyl(0.4, 0.5, 6, soil, 0, 11.5, 0, 6));
+  const pot = std("#e7e3dc", 0.55), soil = std("#2d241c", 1), stem = std("#5a4632", 0.8);
+  const greens = [std("#35603a", 0.55), std("#4c7a45", 0.6), std("#2c5233", 0.5)];
+  g.add(cyl(4.6, 3.3, 8.4, pot, 0, 4.2, 0, 32));
+  g.add(cyl(4.75, 4.6, 0.7, pot, 0, 8.3, 0, 32));
+  g.add(cyl(4.1, 4.1, 0.3, soil, 0, 8.5, 0, 24));
+  g.add(cyl(0.3, 0.5, 15, stem, 0, 15.5, 0, 8));
+  const leaf = new THREE.SphereGeometry(1, 10, 6);
+  for (let i = 0; i < 17; i++) {
+    const a = i * 2.399, tier = i / 16, reach = 1.4 + (1 - tier) * 4.6;
+    const m = lit(new THREE.Mesh(leaf, greens[i % 3] ?? stem), Math.cos(a) * reach, 11 + tier * 13.5, Math.sin(a) * reach);
+    m.scale.set(1.5 + (1 - tier) * 0.9, 0.14, 3 + (1 - tier) * 1.6);
+    m.rotation.set(-0.15 - tier * 0.85, Math.PI / 2 - a, 0, "YXZ");
+    g.add(m);
+  }
   return g;
 }
 function buildTv() {
   const g = new THREE.Group();
   const { w, d } = FURNITURE_SIZE.tv_unit;
-  const cab = std("#5b3a24", 0.5), black = std("#111827", 0.3, 0.4);
-  g.add(box(w, 8, d, cab, 0, 4, 0));
-  g.add(box(w - 2, 0.3, d - 2, std("#7c5233", 0.5), 0, 8.2, 0));
-  g.add(box(2, 4, 2, black, 0, 10, -1));
-  const sw = w * 0.9, sh = sw * 0.5;
-  g.add(box(sw, sh, 1, black, 0, 12 + sh / 2, -1));
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(sw - 1.2, sh - 1.2), new THREE.MeshStandardMaterial({ color: "#0b1530", emissive: "#1e3a8a", emissiveIntensity: 0.35, roughness: 0.15, metalness: 0.2 }));
-  screen.position.set(0, 12 + sh / 2, -0.45);
+  const cab = timber("#6b4a33"), metal = std("#1a1b1d", 0.35, 0.7);
+  for (const [x, z] of [[-w / 2 + 2, -d / 2 + 1.8], [w / 2 - 2, -d / 2 + 1.8], [-w / 2 + 2, d / 2 - 1.8], [w / 2 - 2, d / 2 - 1.8]] as const) g.add(cyl(0.4, 0.3, 3, metal, x, 1.5, z, 10));
+  g.add(soft(w, 6.2, d - 1, cab, 0, 6.1, 0, 0.35));
+  for (const x of [-w / 3, 0, w / 3]) g.add(box(0.12, 5.4, 0.1, metal, x + w / 6, 6.1, (d - 1) / 2));
+  const sw = w * 0.86, sh = sw * 0.5625;
+  g.add(soft(9, 0.4, 4, metal, 0, 9.4, -1, 0.15));
+  g.add(box(1.4, 1.4, 0.6, metal, 0, 10.2, -1.2));
+  g.add(soft(sw, sh, 0.7, metal, 0, 10.8 + sh / 2, -1, 0.25));
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(sw - 0.6, sh - 0.6), new THREE.MeshStandardMaterial({ color: "#06080b", roughness: 0.08, metalness: 0.85 }));
+  screen.position.set(0, 10.8 + sh / 2, -0.63);
   g.add(screen);
   return g;
 }
-const FURN_BUILDERS = { sofa: buildSofa, bed: buildBed, plant: buildPlant, tv_unit: buildTv };
+/** A saloon car seen as a real object: painted body, dark glass, wheels and lamps. The nose points along +x. */
+function buildCar() {
+  const g = new THREE.Group();
+  const { d: W } = FURNITURE_SIZE.car;
+  const paint = new THREE.MeshPhysicalMaterial({ color: "#7d858c", metalness: 0.55, roughness: 0.42, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+  const glass = std("#1b242b", 0.1, 0.6), tyre = std("#141516", 0.92), rim = std("#c8cbcf", 0.28, 1), dark = std("#17181a", 0.7, 0.2);
+  const extrude = (points: [number, number][], width: number, bevel: number, mat: THREE.Material) => {
+    const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.7, bevelSegments: 3, curveSegments: 4 });
+    geo.translate(0, 0, -(width - bevel * 2) / 2);
+    return lit(new THREE.Mesh(geo, mat), 0, 0, 0);
+  };
+  g.add(extrude([[-40, 6.5], [40, 6.5], [42, 7.6], [42.8, 10], [42.4, 12.4], [40, 14], [34, 15.2], [24, 16.3], [15, 17], [-29, 17.4], [-36, 17], [-40.6, 15.8], [-42.4, 13.4], [-42.8, 10.5], [-42, 7.8]], W, 2.2, paint));
+  g.add(extrude([[15, 17.2], [9.5, 22.6], [5.5, 25.6], [2, 26.6], [-17, 26.6], [-21, 25.8], [-26.5, 22], [-31, 17.6]], W - 7, 1.2, glass));
+  g.add(soft(23, 1.4, W - 8.4, paint, -7.5, 27.2, 0, 0.7));
+  g.add(box(1.5, 9.4, W - 5.6, paint, -8.5, 22, 0));
+  for (const x of [-27, 27]) for (const s of [-1, 1]) {
+    const z = s * (W / 2 - 1.7);
+    const arch = cyl(7.5, 7.5, 0.3, dark, x, 7.2, s * (W / 2 - 0.02), 28); arch.rotation.x = Math.PI / 2; g.add(arch);
+    const wheel = cyl(6.3, 6.3, 4.6, tyre, x, 6.3, z, 28); wheel.rotation.x = Math.PI / 2; g.add(wheel);
+    const hub = cyl(3.9, 3.9, 4.8, rim, x, 6.3, z, 20); hub.rotation.x = Math.PI / 2; g.add(hub);
+  }
+  const lamp = new THREE.MeshStandardMaterial({ color: "#f6f3ea", emissive: "#fff3d6", emissiveIntensity: 0.5, roughness: 0.2 });
+  const tail = new THREE.MeshStandardMaterial({ color: "#7a1418", emissive: "#a01318", emissiveIntensity: 0.45, roughness: 0.3 });
+  for (const s of [-1, 1]) {
+    g.add(soft(1.4, 2, 7, lamp, 43.4, 11.6, s * 10.6, 0.5));
+    g.add(soft(1.4, 2.2, 7.5, tail, -43.4, 13.2, s * 10.4, 0.5));
+    g.add(soft(1.8, 1.5, 2.8, paint, 11, 18.4, s * (W / 2 + 0.9), 0.5));
+  }
+  g.add(box(0.6, 2.4, 15, dark, 43.9, 8.8, 0));
+  return g;
+}
+const FURN_BUILDERS = { sofa: buildSofa, bed: buildBed, plant: buildPlant, tv_unit: buildTv, car: buildCar };
 
+function doorFrame(g: THREE.Group, w: number, T: number) {
+  const trim = std("#efede8", 0.5);
+  g.add(box(2, DOOR_H + 2, T + 2, trim, -w / 2 - 1, (DOOR_H + 2) / 2, 0));
+  g.add(box(2, DOOR_H + 2, T + 2, trim, w / 2 + 1, (DOOR_H + 2) / 2, 0));
+  g.add(box(w + 4, 2, T + 2, trim, 0, DOOR_H + 1, 0));
+}
 function buildDoor(door: Door, T: number) {
   const g = new THREE.Group();
   const w = door.width;
   g.scale.x = doorMirror(door.swing);
-  const trim = std("#f1f5f9", 0.4), oak = std("#b07a45", 0.45), inset = std("#94603a", 0.5);
-  const steel = new THREE.MeshStandardMaterial({ color: "#d1d5db", metalness: 1, roughness: 0.25 });
-  g.add(box(2, DOOR_H + 2, T + 2, trim, -w / 2 - 1, (DOOR_H + 2) / 2, 0));
-  g.add(box(2, DOOR_H + 2, T + 2, trim, w / 2 + 1, (DOOR_H + 2) / 2, 0));
-  g.add(box(w + 4, 2, T + 2, trim, 0, DOOR_H + 1, 0));
+  const oak = timber("#a67c52", 0.5), inset = timber("#96704a", 0.55);
+  const steel = new THREE.MeshStandardMaterial({ color: "#c9ccd0", metalness: 1, roughness: 0.28 });
+  doorFrame(g, w, T);
   g.add(box(w - 0.6, DOOR_H - 0.4, 2, oak, 0, DOOR_H / 2, 0));
-  g.add(box(w * 0.7, 15, 2.6, inset, 0, 12, 0));
-  g.add(box(w * 0.7, 15, 2.6, inset, 0, 31, 0));
+  g.add(box(w * 0.7, 15, 2.5, inset, 0, 12, 0));
+  g.add(box(w * 0.7, 15, 2.5, inset, 0, 31, 0));
   for (const s of [1, -1]) {
     const lever = cyl(0.4, 0.4, 5, steel, w / 2 - 6, 22, s * 2.2, 10);
     lever.rotation.z = Math.PI / 2;
@@ -141,12 +250,28 @@ function buildDoor(door: Door, T: number) {
   }
   return g;
 }
+/** A sectional overhead garage door: four ribbed panels, a row of small lights in the top one. */
+function buildGarageDoor(door: Door, T: number) {
+  const g = new THREE.Group();
+  const w = door.width, ph = DOOR_H / 4;
+  const panel = std("#4a4f55", 0.5, 0.35), rib = std("#3d4247", 0.5, 0.35), glass = std("#0f151a", 0.08, 0.85), steel = std("#c9ccd0", 0.28, 1);
+  doorFrame(g, w, T);
+  for (let i = 0; i < 4; i++) {
+    g.add(box(w - 0.6, ph - 0.5, 1.6, panel, 0, ph * (i + 0.5), 0));
+    if (i < 3) g.add(box(w - 2.4, 0.5, 2, rib, 0, ph * (i + 0.5), 0));
+  }
+  const lights = Math.max(2, Math.round(w / 14)), lw = (w - 4) / lights;
+  for (let i = 0; i < lights; i++) g.add(box(lw - 2, ph * 0.48, 2, glass, -w / 2 + 2 + lw * (i + 0.5), ph * 3.5, 0));
+  g.add(box(6, 0.7, 2.6, steel, 0, ph * 0.45, 0));
+  return g;
+}
 function buildWindow(win: WindowItem, T: number, wallHeight = WALL_H) {
   const g = new THREE.Group();
   const { sill, top, height: h } = windowBounds(win, wallHeight);
   const w = Math.max(4, win.width);
-  const stone = std("#d6d3d1", 0.85), frame = std("#1f2937", 0.4, 0.3);
-  const glass = new THREE.MeshPhysicalMaterial({ color: "#dbeafe", transmission: 0.85, ior: 1.5, roughness: 0.08, metalness: 0, thickness: 0.6, transparent: false, opacity: 1 });
+  const stone = std("#d8d5cf", 0.85), frame = std("#23272b", 0.45, 0.4);
+  // Plain see-through glass that mirrors the room light: it needs no second drawing pass, so turning stays smooth.
+  const glass = new THREE.MeshStandardMaterial({ color: "#cfe1ea", roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.3, depthWrite: false });
   g.add(box(w + 6, 2, T + 6, stone, 0, sill - 1, 0));
   g.add(box(w, 1.6, T, frame, 0, top - 0.8, 0));
   g.add(box(w, 1.2, T, frame, 0, sill + 0.6, 0));
@@ -180,20 +305,23 @@ function floorTexture() {
   c.width = c.height = 512;
   const x = c.getContext("2d");
   if (!x) return new THREE.CanvasTexture(c);
-  const tones = ["#e7d3b5", "#e0c9a6", "#ead9bf", "#dcc39d", "#e4cfae"];
-  for (let r = 0; r < 8; r++) {
-    let off = (r % 2) * 120;
-    for (let i = -1; i < 4; i++) {
-      x.fillStyle = tones[(r * 3 + i + 5) % tones.length] ?? tones[0] ?? "";
-      x.fillRect(off + i * 200, r * 64, 198, 62);
-      x.fillStyle = "rgba(120,80,40,0.06)";
-      for (let k = 0; k < 6; k++) x.fillRect(off + i * 200, r * 64 + 6 + k * 9, 198, 1);
+  const tones = ["#d9bf9a", "#d1b48c", "#dec6a3", "#cbab82", "#d6bb94", "#c9a97f"];
+  let seed = 11;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  x.fillStyle = "#8e7353"; x.fillRect(0, 0, 512, 512);
+  for (let r = 0; r < 16; r++) {
+    const off = Math.floor(rand() * 256);
+    for (let i = -1; i < 3; i++) {
+      const px = off + i * 256, py = r * 32;
+      x.fillStyle = tones[Math.floor(rand() * tones.length)] ?? "#d9bf9a";
+      x.fillRect(px, py, 255, 31);
+      for (let k = 0; k < 9; k++) { x.fillStyle = `rgba(95,62,30,${0.03 + rand() * 0.07})`; x.fillRect(px, py + rand() * 30, 255, 0.6 + rand() * 1.4); }
+      if (px + 255 > 512) { x.fillStyle = tones[Math.floor(rand() * tones.length)] ?? "#d9bf9a"; x.fillRect(px - 512, py, 255, 31); }
     }
-    off = 0;
   }
   floorTex = new THREE.CanvasTexture(c);
   floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-  floorTex.colorSpace = THREE.SRGBColorSpace;
+  floorTex.colorSpace = THREE.SRGBColorSpace; floorTex.anisotropy = 4;
   return floorTex;
 }
 
@@ -210,11 +338,13 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
   if (!isFinite(minX)) { minX = 260; maxX = 460; minY = 160; maxY = 360; }
 
   const texture = floorPreset === "oak" || floorPreset === "walnut" ? floorTexture().clone() : patternedFloor(floorPreset);
-  texture.repeat.set((maxX - minX + 20) / 160, (maxY - minY + 20) / 160);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX + 20, maxY - minY + 20), new THREE.MeshStandardMaterial({ map: texture, color: floorPreset === "walnut" ? surfaceColor('--surface-floor-walnut') : new THREE.Color(), roughness: 0.75 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set((minX + maxX) / 2 - OFFSET_X, 0.1, (minY + maxY) / 2 - OFFSET_Z);
-  floor.receiveShadow = true;
+  const tile = floorPreset === "tile" ? 48 : 80;
+  texture.repeat.set((maxX - minX + 20) / tile, (maxY - minY + 20) / tile);
+  // The floor is a finished slab with a visible edge, so the building sits on something solid.
+  const edge = std("#d9d6d0", 0.9);
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(maxX - minX + 20, 3, maxY - minY + 20), [edge, edge, new THREE.MeshStandardMaterial({ map: texture, color: floorPreset === "walnut" ? surfaceColor('--surface-floor-walnut') : new THREE.Color(), roughness: floorPreset === "tile" ? 0.45 : 0.62 }), edge, edge, edge]);
+  floor.position.set((minX + maxX) / 2 - OFFSET_X, -1.4, (minY + maxY) / 2 - OFFSET_Z);
+  floor.receiveShadow = true; floor.castShadow = true;
   root.add(floor);
 
   // Openings per wall
@@ -223,7 +353,7 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
   const place = (item: Door | WindowItem, kind: "door" | "window") => {
     const s = nearestWall(item.x, item.y, layout.walls, item.wallId);
     const T = s?.wall.thickness ?? 14;
-    const grp = kind === "door" ? buildDoor(item as Door, T) : buildWindow(item as WindowItem, T, s?.wall.height ?? WALL_H);
+    const grp = kind === "door" ? ((item as Door).kind === "garage" ? buildGarageDoor : buildDoor)(item as Door, T) : buildWindow(item as WindowItem, T, s?.wall.height ?? WALL_H);
     if (s && s.dist < 40) {
       grp.position.set(s.projX - OFFSET_X, 0, s.projY - OFFSET_Z);
       grp.rotation.y = -s.angle;
@@ -249,7 +379,7 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i];
         if (!a || !b) continue;
-        const m = box(Math.hypot(b.x - a.x, b.y - a.y) + w.thickness * 0.25, h, w.thickness, wallMat, (a.x + b.x) / 2 - OFFSET_X, h / 2, (a.y + b.y) / 2 - OFFSET_Z);
+        const m = wallBox(Math.hypot(b.x - a.x, b.y - a.y) + w.thickness * 0.25, h, w.thickness, wallMat, (a.x + b.x) / 2 - OFFSET_X, h / 2, (a.y + b.y) / 2 - OFFSET_Z, i * 7);
         m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
         root.add(m);
       }
@@ -261,7 +391,7 @@ export function buildLayoutGroup(layout: Layout, preset: MaterialPreset, floorPr
       const left = extra && s0 === 0 ? T / 2 : 0;
       const right = s1 === len ? T / 2 : 0;
       const mid = (s0 - left + s1 + right) / 2;
-      const m = box(s1 - s0 + left + right, y1 - y0, T, wallMat, w.x1 + ux * mid - OFFSET_X, (y0 + y1) / 2, w.y1 + uy * mid - OFFSET_Z);
+      const m = wallBox(s1 - s0 + left + right, y1 - y0, T, wallMat, w.x1 + ux * mid - OFFSET_X, (y0 + y1) / 2, w.y1 + uy * mid - OFFSET_Z, s0 - left, y0);
       m.rotation.y = -angle;
       root.add(m);
     };
@@ -293,8 +423,11 @@ function disposeTree(o: THREE.Object3D) {
     const m = c as THREE.Mesh;
     if (m.geometry) m.geometry.dispose();
     const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-    if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
-    else if (mat) { if (mat instanceof THREE.MeshStandardMaterial) mat.map?.dispose(); mat.dispose(); }
+    for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+      // Shared surface textures stay loaded for the next model.
+      if (x instanceof THREE.MeshStandardMaterial && x.map && !x.map.userData["shared"]) x.map.dispose();
+      x.dispose();
+    }
   });
 }
 
@@ -317,7 +450,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.96;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x000000, 0);
   container.appendChild(renderer.domElement);
@@ -331,23 +464,23 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
   const environmentTarget = pmrem.fromScene(environment, 0.04);
   scene.environment = environmentTarget.texture;
   environment.dispose();
-  scene.environmentIntensity = 0.55;
+  scene.environmentIntensity = 0.5;
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.35));
-  const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8ab99, 0.26));
+  const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
   sun.position.set(10, 18, 8);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = sun.shadow.camera.bottom = -14;
   sun.shadow.camera.right = sun.shadow.camera.top = 14;
-  sun.shadow.bias = -0.0005;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
   sun.shadow.radius = 4;
   scene.add(sun);
-  const fill = new THREE.DirectionalLight(0xc7d2fe, 0.6);
+  const fill = new THREE.DirectionalLight(0xc7d2fe, 0.45);
   fill.position.set(-10, 8, -6);
   scene.add(fill);
 
-  const groundShade = new THREE.ShadowMaterial({ opacity: 0.12 });
+  const groundShade = new THREE.ShadowMaterial({ opacity: 0.2 });
   const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 64), groundShade);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -396,7 +529,7 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
     const span = Math.max(14, reach * 1.6);
     sun.shadow.camera.left = sun.shadow.camera.bottom = -span; sun.shadow.camera.right = sun.shadow.camera.top = span;
     sun.shadow.camera.far = span * 8; sun.shadow.camera.updateProjectionMatrix();
-    if (!study) { sun.position.set(focus.x + 10, 18, focus.z + 8); sun.intensity = 2.2; sun.color.set(0xfff4e0); fill.intensity = 0.6; groundShade.opacity = 0.12; return; }
+    if (!study) { sun.position.set(focus.x + 10, 18, focus.z + 8); sun.intensity = 2.6; sun.color.set(0xfff1dc); fill.intensity = 0.45; groundShade.opacity = 0.2; return; }
     const el = THREE.MathUtils.degToRad(Math.max(study.sun.elevation, 1)), az = THREE.MathUtils.degToRad(study.sun.azimuth + study.north), d = span * 2.5;
     sun.position.set(focus.x + Math.cos(el) * Math.sin(az) * d, Math.sin(el) * d, focus.z - Math.cos(el) * Math.cos(az) * d);
     const day = THREE.MathUtils.clamp(study.sun.elevation / 12, 0, 1), high = THREE.MathUtils.clamp(study.sun.elevation / 45, 0, 1);

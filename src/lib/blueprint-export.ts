@@ -45,13 +45,14 @@ export function blueprintSvg(layout: Layout, meta: BlueprintMeta, c: BlueprintCo
     const readable = angle > 90 ? angle - 180 : angle < -90 ? angle + 180 : angle;
     out.push(`<text x="${mx}" y="${my - 3}" transform="rotate(${readable} ${mx} ${my})" fill="${c.ink}" font-size="10" text-anchor="middle" ${mono}>${text}</text>`);
   }
-  const opening = (o: { x: number; y: number; width: number; wallId?: string | undefined; swing?: "left" | "right" | undefined }, kind: "door" | "window") => {
+  const opening = (o: { x: number; y: number; width: number; wallId?: string | undefined; swing?: "left" | "right" | undefined; kind?: "garage" | undefined }, kind: "door" | "window") => {
     const s = nearestWall(o.x, o.y, layout.walls, o.wallId);
     const deg = ((s?.angle ?? 0) * 180) / Math.PI, t = (s?.wall.thickness ?? 14) + 2, hw = o.width / 2;
     const body = kind === "window"
       ? `<rect x="${-hw}" y="${-t / 2}" width="${o.width}" height="${t}" fill="${c.paper}" stroke="${c.ink}" stroke-width="1"/><line x1="${-hw}" y1="0" x2="${hw}" y2="0" stroke="${c.ink}"/>`
+      : o.kind === "garage" ? `<rect x="${-hw}" y="${-t / 2}" width="${o.width}" height="${t}" fill="${c.paper}"/><rect x="${-hw}" y="-2" width="${o.width}" height="4" fill="none" stroke="${c.ink}" stroke-width="1.2"/><rect x="${-hw}" y="${-Math.min(44, o.width * 0.8)}" width="${o.width}" height="${Math.min(44, o.width * 0.8)}" fill="none" stroke="${c.ink}" stroke-width="0.8" stroke-dasharray="5 4"/>`
       : `<rect x="${-hw}" y="${-t / 2}" width="${o.width}" height="${t}" fill="${c.paper}"/><path d="M${hw} 0 A${o.width} ${o.width} 0 0 0 ${-hw} ${-o.width}" fill="none" stroke="${c.ink}" stroke-width="1" stroke-dasharray="3 2"/><path d="M${-hw} 0 L${-hw} ${-o.width}" fill="none" stroke="${c.ink}" stroke-width="1.5"/>`;
-    out.push(`<g transform="translate(${tx(o.x)} ${ty(o.y)}) rotate(${deg}) scale(${kind === "door" ? doorMirror(o.swing) : 1} 1)">${body}</g>`);
+    out.push(`<g transform="translate(${tx(o.x)} ${ty(o.y)}) rotate(${deg}) scale(${kind === "door" && o.kind !== "garage" ? doorMirror(o.swing) : 1} 1)">${body}</g>`);
   };
   layout.windows.forEach(w => opening(w, "window"));
   layout.doors.forEach(d => opening(d, "door"));

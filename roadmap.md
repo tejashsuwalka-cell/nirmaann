@@ -50,3 +50,8 @@
 - [x] Keep every drawing tool, Undo, Redo and Delete together and in view on phone, tablet and desktop.
 - [x] Show all floors stacked as one building in 3D by default (editor and shared view).
 - [x] Fix 3D turning by finger and mouse, add zoom/reset buttons and keep the turn centred on the house.
+
+# Blueprint reading and realistic 3D
+- [x] Blueprint upload also reads garage doors, parked cars, sofas, beds, TV units and plants.
+- [x] Car tool and garage-door option in the editor, drawn in 2D, the sheet and 3D.
+- [x] Realistic 3D materials, furniture and lighting with no downloaded models.

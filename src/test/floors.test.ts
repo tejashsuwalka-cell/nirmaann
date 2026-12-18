@@ -21,6 +21,21 @@ describe("scanned plan conversion", () => {
     const l = planToLayout({ walls: [{ x1: 0, y1: 0, x2: 10, y2: 0, thickness: 0.2 }], doors: [{ x: 0, y: 0, width: 1 }], windows: [] });
     expect(l.doors[0]!.x - l.walls[0]!.x1).toBe(14);
   });
+  it("draws a garage opening as a garage door and keeps the parked car", () => {
+    const l = planToLayout({
+      walls: [{ x1: 0, y1: 0, x2: 6, y2: 0, thickness: 0.2 }, { x1: 6, y1: 0, x2: 6, y2: 6, thickness: 0.2 }, { x1: 6, y1: 6, x2: 0, y2: 6, thickness: 0.2 }, { x1: 0, y1: 6, x2: 0, y2: 0, thickness: 0.2 }],
+      doors: [{ x: 3, y: 6, width: 2.6, kind: "garage" }, { x: 0, y: 3, width: 0.9, kind: "door" }], windows: [],
+      furniture: [{ type: "car", x: 3, y: 3, rotation: 92 }, { type: "piano", x: 1, y: 1, rotation: 0 }, { type: "sofa", x: 80, y: 3, rotation: 0 }],
+    });
+    expect(l.doors.map(d => d.kind)).toEqual(["garage", undefined]);
+    expect(l.doors[0]!.width).toBe(52);
+    expect(l.furniture).toHaveLength(1);
+    expect(l.furniture[0]).toMatchObject({ type: "car", rotation: 90, scale: 1 });
+  });
+  it("narrows a garage door that is wider than its wall", () => {
+    const l = planToLayout({ walls: [{ x1: 0, y1: 0, x2: 3, y2: 0, thickness: 0.2 }], doors: [{ x: 1.5, y: 0, width: 5, kind: "garage" }], windows: [] });
+    expect(l.doors[0]).toMatchObject({ kind: "garage", width: 50 });
+  });
 });
 describe("storey geometry", () => {
   it("clears different wall heights on adjacent floors", () => {
@@ -40,6 +55,12 @@ describe("blueprint export", () => {
     const { svg } = blueprintSvg({ walls: [{ id: "a", x1: 0, y1: 0, x2: 0, y2: 240, thickness: 14 }], doors: [], windows: [], furniture: [] }, { title: "T", floor: "Ground", date: "x" }, { paper: "white", ink: "black", faint: "gray" });
     expect(svg).toContain('transform="rotate(90 ');
     expect(svg).toContain("12.00 m");
+  });
+  it("draws a garage door as an overhead door, not a swing", () => {
+    const sheet = (kind?: "garage") => blueprintSvg({ walls: [{ id: "a", x1: 0, y1: 0, x2: 240, y2: 0, thickness: 14 }], doors: [{ id: "d", wallId: "a", x: 120, y: 0, width: 60, ...(kind ? { kind } : {}) }], windows: [], furniture: [] }, { title: "T", floor: "Ground", date: "x" }, { paper: "white", ink: "black", faint: "gray" }).svg;
+    expect(sheet("garage")).toContain('stroke-dasharray="5 4"');
+    expect(sheet("garage")).not.toContain(" A60 60 ");
+    expect(sheet()).toContain(" A60 60 ");
   });
   it("gives curved dimensions a paper backing so wall ink cannot hide them", () => {
     const { svg } = blueprintSvg({ walls: [{ id: "a", x1: 0, y1: 0, x2: 240, y2: 0, thickness: 14, curve: 20 }], doors: [], windows: [], furniture: [] }, { title: "T", floor: "Ground", date: "x" }, { paper: "white", ink: "black", faint: "gray" });

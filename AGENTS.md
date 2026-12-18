@@ -40,7 +40,7 @@ use the editor.
 - Window frame and wall cutouts share bounds from src/lib/window-geometry.ts to prevent mismatched openings; split view draws both from one layout and finish choices remain preview-only.
 - Use the shared HouseLoader/LoadingStatus for asynchronous waits; house paths share one timeline and fade together so each loop resets cleanly without changing control dimensions.
 - Keep `.env` committed (publishable Cloud values only); removing it from git leaves the published build without its backend URL and blanks the live site.
-- Loop animations (loader, footer, hero drift, 3D auto-rotate) run regardless of the OS reduced-motion setting, because the owner requires them always visible; the footer keeps its pause control instead.
+- Loop animations run regardless of OS reduced-motion (owner requires them visible); the footer keeps its pause control.
 - Theme is a `.dark` class on <html> managed by src/lib/theme.ts (boot script in the root head, default light); canvas code reads colour tokens at draw time and redraws on `useTheme()`, while blueprint downloads use the fixed `--blueprint-*` paper tokens so they print the same in either theme.
 - Lengths are stored in canvas px/metres only; feet-inches is a display/parse layer in src/lib/units.ts chosen by `projects.settings.units`, so stored drawings never change when units switch.
 - Per-project choices (units, north angle, city/latitude) live in `projects.settings` jsonb, read through `normalizeSettings` and saved with the layout; north is degrees clockwise from the sheet top and is shared by the 2D compass, 3D compass, audit and blueprint sheet.
@@ -55,4 +55,5 @@ use the editor.
 - Audit enclosure checks require a connected non-zero-area perimeter cycle as well as the minimum wall count; status colours follow passed, not score alone.
 - Import validates openings with openingPosition; 3D scale derives from GRID_SIZE and stack elevations clear actual wall heights via storey-geometry.ts.
 - Zoomable 3D viewers own touch gestures; editor tools stay sticky.
+- 3D detail is procedural (no model downloads); scans call `@lovable.dev/ai-gateway`.
 <!-- AGENT-MEMORY:END -->

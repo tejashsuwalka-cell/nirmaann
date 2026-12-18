@@ -2,7 +2,7 @@ import { ThemeToggle } from "@/components/nirmaan/ThemeToggle";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HouseLoader, LoadingStatus, PageLoader } from "@/components/nirmaan/HouseLoader";
-import { ArrowLeft, BedDouble, Box, Check, ClipboardCheck, DoorOpen, Eraser, Flower2, LayoutGrid, MousePointer2, PencilRuler, RotateCw, Save, Sofa, SquareDashed, Tv, Trash2, Wand2, Undo2, Redo2, Hand, Minus, Plus, Scan, Magnet, Download, Pause, Play, Columns2, Upload, FileDown, Layers, Share2, Spline, Copy, Sun } from "lucide-react";
+import { ArrowLeft, BedDouble, Box, Check, ClipboardCheck, DoorOpen, Eraser, Flower2, LayoutGrid, MousePointer2, PencilRuler, RotateCw, Save, Sofa, SquareDashed, Tv, Car, Warehouse, Trash2, Wand2, Undo2, Redo2, Hand, Minus, Plus, Scan, Magnet, Download, Pause, Play, Columns2, Upload, FileDown, Layers, Share2, Spline, Copy, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BlueprintCanvas, type Tool } from "@/components/nirmaan/BlueprintCanvas";
@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useLayoutHistory } from "@/hooks/useLayoutHistory";
 import { getProject, saveProject, setSharing } from "@/lib/projects";
 import { emptyLayout, type Layout } from "@/lib/layout-types";
-import { presetLayout, GRID_SIZE } from "@/lib/geometry";
+import { presetLayout, GRID_SIZE, DOOR_WIDTH, GARAGE_WIDTH } from "@/lib/geometry";
 import { editWall, openingPosition, removeItem } from "@/lib/editing";
 import { runAudit, type AuditResult } from "@/lib/audit";
 import { FLOOR_PRESETS, MATERIAL_PRESETS, type FloorPreset, type MaterialPreset } from "@/lib/scene3d";
@@ -54,7 +54,7 @@ const TOOLS: { id: Tool; label: string; icon: typeof Sofa }[] = [
   { id: "select", label: "Select", icon: MousePointer2 }, { id: "pan", label: "Pan", icon: Hand },
   { id: "wall", label: "Wall", icon: SquareDashed }, { id: "sketch", label: "Sketch", icon: Spline }, { id: "door", label: "Door", icon: DoorOpen },
   { id: "window", label: "Window", icon: LayoutGrid }, { id: "sofa", label: "Sofa", icon: Sofa },
-  { id: "bed", label: "Bed", icon: BedDouble }, { id: "plant", label: "Plant", icon: Flower2 }, { id: "tv_unit", label: "TV unit", icon: Tv },
+  { id: "bed", label: "Bed", icon: BedDouble }, { id: "plant", label: "Plant", icon: Flower2 }, { id: "tv_unit", label: "TV unit", icon: Tv }, { id: "car", label: "Car", icon: Car },
 ];
 
 function Editor() {
@@ -188,6 +188,15 @@ function Editor() {
     if (!position) { toast.error("This opening would overlap another or exceed the wall."); return; }
     update({ ...layout, doors: layout.doors.map(d => d.id === selected ? { ...d, ...position, width } : d), windows: layout.windows.map(w => w.id === selected ? { ...w, ...position, width } : w) });
   };
+  /** Switch the selected door between a hinged door and a wide overhead garage door, widening it when the wall has room. */
+  const toggleGarage = () => {
+    if (!selDoor) return;
+    const garage = selDoor.kind !== "garage", width = garage ? Math.max(selDoor.width, GARAGE_WIDTH) : Math.min(selDoor.width, DOOR_WIDTH);
+    const position = openingPosition(layout, selDoor.x, selDoor.y, width, selDoor.id, selDoor.wallId);
+    const { kind: _kind, ...plain } = selDoor;
+    update({ ...layout, doors: layout.doors.map(d => d.id !== selDoor.id ? d : { ...plain, ...(position ? { ...position, width } : {}), ...(garage ? { kind: "garage" as const } : { swing: selDoor.swing ?? "left" }) }) });
+    if (garage && !position) toast.info("This wall is too short to widen the door — it stays the same width.");
+  };
   const exportImage = () => {
     const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Floor plan canvas"]');
     if (!canvas) return;
@@ -233,8 +242,9 @@ function Editor() {
       const next = planToLayout(plan);
        if (!next.walls.length) { toast.error("This doesn't look like a house blueprint — please upload a clear floor plan image."); return; }
       if (layout.walls.length && !confirm("Replace this floor with the scanned plan? You can undo this.")) return;
-      update({ ...next, furniture: [] }); setSelected(null); setMode(m => m === "3d" ? "split" : m);
-      toast.success(`Drew ${next.walls.length} walls, ${next.doors.length} doors and ${next.windows.length} windows — check the lengths`);
+      update(next); setSelected(null); setMode(m => m === "3d" ? "split" : m);
+      const garages = next.doors.filter(d => d.kind === "garage").length, items = next.furniture.length;
+      toast.success(`Drew ${next.walls.length} walls, ${next.doors.length - garages} doors, ${next.windows.length} windows${garages ? `, ${garages} garage door${garages > 1 ? "s" : ""}` : ""}${items ? ` and ${items} furnishing${items > 1 ? "s" : ""}` : ""} — check the lengths`);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not read this blueprint."); }
     finally { setScanning(false); if (fileRef.current) fileRef.current.value = ""; }
   };
@@ -242,7 +252,7 @@ function Editor() {
   if (!loaded) return <PageLoader label="Loading project" />;
 
   const toolButton = (t: (typeof TOOLS)[number]) => <Button key={t.id} variant="ghost" disabled={mode === "3d"} aria-label={t.label} aria-pressed={tool === t.id} title={t.id === "select" ? "Select — tap an item, then drag it to move it" : t.id === "pan" ? "Pan — drag to move around the drawing" : t.label} className={`relative isolate hover:bg-transparent ${TOOL_BUTTON}`} onClick={() => { setTool(t.id); setSelected(null); }}>{tool === t.id && <Pill group="tool" />}<t.icon />{t.label}</Button>;
-  const selectedLabel = selWall ? "Wall" : selDoor ? "Door" : selWindow ? "Window" : selFurn ? selFurn.type.replace("_", " ") : "Project";
+  const selectedLabel = selWall ? "Wall" : selDoor ? (selDoor.kind === "garage" ? "Garage door" : "Door") : selWindow ? "Window" : selFurn ? selFurn.type.replace("_", " ") : "Project";
   return <div className="editor-shell bg-background">
     <header className="studio-header flex flex-wrap items-center gap-2 px-3 py-3">
       <Button variant="ghost" size="icon" aria-label="Back to Dashboard" onClick={() => { if (!dirty || confirm("Leave without saving your changes?")) nav({ to: "/dashboard" }); }}><ArrowLeft /></Button>
@@ -308,7 +318,8 @@ function Editor() {
           </>}
           {selOpening && <LengthField units={units} label="Width" value={selOpening.width/GRID_SIZE} min={0.5} max={6} onChange={v => resizeOpening(v*GRID_SIZE)} />}
           {selWindow && !simple && <><LengthField units={units} label="Window height" value={(selWindow.height ?? 26)/GRID_SIZE} min={0.2} max={2} onChange={v => update({ ...layout, windows: layout.windows.map(w => w.id === selected ? { ...w, height: v*GRID_SIZE } : w) })} /><LengthField units={units} label="Sill height" value={(selWindow.sillHeight ?? 18)/GRID_SIZE} min={0.1} max={1.5} onChange={v => update({ ...layout, windows: layout.windows.map(w => w.id === selected ? { ...w, sillHeight: v*GRID_SIZE } : w) })} /></>}
-          {selDoor && <Button variant="outline" className="w-full" onClick={() => update({ ...layout, doors: layout.doors.map(d => d.id === selected ? { ...d, swing: d.swing === "right" ? "left" : "right" } : d) })}><RotateCw />Flip swing</Button>}
+          {selDoor && selDoor.kind !== "garage" && <Button variant="outline" className="w-full" onClick={() => update({ ...layout, doors: layout.doors.map(d => d.id === selected ? { ...d, swing: d.swing === "right" ? "left" : "right" } : d) })}><RotateCw />Flip swing</Button>}
+          {selDoor && <Button variant="outline" className="w-full" onClick={toggleGarage}><Warehouse />{selDoor.kind === "garage" ? "Make standard door" : "Make garage door"}</Button>}
           {selFurn && <><NumberField label="Rotation (°)" value={selFurn.rotation} min={0} max={360} step={15} onChange={v => update({ ...layout, furniture: layout.furniture.map(f => f.id === selected ? { ...f, rotation: v } : f) })} /><NumberField label="Scale" value={selFurn.scale} min={0.5} max={4} onChange={v => update({ ...layout, furniture: layout.furniture.map(f => f.id === selected ? { ...f, scale: v } : f) })} /></>}
           {selected && <Button variant="outline" className="w-full text-destructive" onClick={deleteSelected}><Trash2 />Delete {selectedLabel}</Button>}
         </>}

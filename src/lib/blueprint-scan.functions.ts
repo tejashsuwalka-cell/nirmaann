@@ -3,22 +3,26 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { ScannedPlan } from "./floors";
 
 const num = { type: "number" } as const;
-const opening = { type: "object", additionalProperties: false, required: ["x", "y", "width"], properties: { x: num, y: num, width: num } } as const;
+const point = { x: num, y: num, width: num };
 const SCHEMA = {
-  type: "object", additionalProperties: false, required: ["walls", "doors", "windows"],
+  type: "object", additionalProperties: false, required: ["walls", "doors", "windows", "furniture"],
   properties: {
     walls: { type: "array", items: { type: "object", additionalProperties: false, required: ["x1", "y1", "x2", "y2", "thickness"], properties: { x1: num, y1: num, x2: num, y2: num, thickness: num } } },
-    doors: { type: "array", items: opening },
-    windows: { type: "array", items: opening },
+    doors: { type: "array", items: { type: "object", additionalProperties: false, required: ["x", "y", "width", "kind"], properties: { ...point, kind: { type: "string", enum: ["door", "garage"] } } } },
+    windows: { type: "array", items: { type: "object", additionalProperties: false, required: ["x", "y", "width"], properties: point } },
+    furniture: { type: "array", items: { type: "object", additionalProperties: false, required: ["type", "x", "y", "rotation"], properties: { type: { type: "string", enum: ["sofa", "bed", "plant", "tv_unit", "car"] }, x: num, y: num, rotation: num } } },
   },
 };
 
-const PROMPT = `You read architectural floor plan images. Extract the wall centre-lines, doors and windows.
+const PROMPT = `You read architectural floor plan images, including complex multi-room houses with garages, carports and porches. Extract the wall centre-lines, doors, windows and the furnishings listed below.
 All coordinates and sizes are in METRES, x to the right and y downward, origin at the top-left of the building.
-Use printed dimension labels to calibrate scale when present; otherwise assume a typical residential scale (interior doors ~0.9 m wide).
-Snap nearly-horizontal/vertical walls to exact axis alignment and make connected walls share identical endpoints.
-Wall thickness is in metres (typically 0.15–0.3). Door and window x/y are their centre points on a wall.
-Ignore furniture, text, hatching and dimension lines. If the image is not a floor plan, return empty arrays.`;
+Use printed dimension labels to calibrate scale when present; otherwise assume a typical residential scale (interior doors ~0.9 m wide, a single garage ~3 m x 6 m, a car ~4.4 m long).
+Snap nearly-horizontal/vertical walls to exact axis alignment and make connected walls share identical endpoints. Include every room, the garage walls and internal partitions.
+Wall thickness is in metres (typically 0.15-0.3). Door and window x/y are their centre points on a wall.
+Doors: kind "garage" for a vehicle door - the wide opening (about 2.4-5.5 m) of a room labelled Garage, Car Porch, Carport or Parking, or of a room with a car drawn inside, usually drawn as a long thin rectangle or dashed line across the opening rather than a swing arc. Every other door is kind "door".
+Furniture: report only these types, at their centre point: "car" (a car drawn in plan; if a garage or parking room has no car drawn, still place one car per bay, centred), "sofa" (sofas and couches), "bed", "tv_unit" (TV or media console), "plant" (potted plants and indoor planters). Leave out everything else (tables, chairs, kitchen and bathroom fittings).
+Furniture rotation is in degrees clockwise. 0 means: the sofa back, bed headboard or TV unit back is toward the top of the image; a car's nose points to the right. So a car parked nose-down is 90, a sofa whose back is against the right-hand wall is 90.
+Ignore text, hatching and dimension lines. If the image is not a floor plan, return empty arrays.`;
 
 export const scanBlueprint = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -28,28 +32,23 @@ export const scanBlueprint = createServerFn({ method: "POST" })
     return input;
   })
   .handler(async ({ data }): Promise<{ plan: ScannedPlan | null; error: string | null }> => {
-    const apiKey = process.env["LOVABLE_API_KEY"];
-    if (!apiKey) return { plan: null, error: "Blueprint reading is not configured." };
-    const { createOpenAI } = await import("@ai-sdk/openai");
-    const { streamText, Output, jsonSchema } = await import("ai");
-    const provider = createOpenAI({
-      baseURL: "https://ai.gateway.lovable.dev/v1", apiKey,
-      headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
-    });
+    const { streamResponse, GatewayError } = await import("@lovable.dev/ai-gateway");
     try {
-      const result = streamText({
-        model: provider.responses("openai/gpt-6-astra"),
+      const stream = await streamResponse({
+        model: "openai/gpt-6-astra",
         instructions: PROMPT,
-        messages: [{ role: "user", content: [{ type: "text", text: "Extract this floor plan." }, { type: "image", image: new URL(data.image) }] }],
-        output: Output.object({ schema: jsonSchema<ScannedPlan>(SCHEMA as never) }),
-        providerOptions: { openai: { store: false, forceReasoning: true, reasoningEffort: "medium", reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } },
-      } as never);
-      const plan = (await (result as unknown as { output: Promise<ScannedPlan> }).output);
+        input: [{ role: "user", content: [{ type: "input_text", text: "Extract this floor plan." }, { type: "input_image", image_url: data.image, detail: "high" }] }],
+        text: { format: { type: "json_schema", name: "floor_plan", schema: SCHEMA, strict: true } },
+        reasoning: { effort: "medium" },
+      });
+      let text = "";
+      for await (const event of stream) if (event.type === "response.output_text.delta") text += event.delta;
+      const plan = JSON.parse(text) as ScannedPlan;
       if (!plan || !Array.isArray(plan.walls) || plan.walls.length === 0) return { plan: null, error: "This doesn't look like a house blueprint — please upload a clear floor plan image." };
       return { plan, error: null };
     } catch (e) {
       console.error("scanBlueprint", e);
-      const status = (e as { statusCode?: number }).statusCode;
+      const status = e instanceof GatewayError ? e.httpStatus : undefined;
       if (status === 429) return { plan: null, error: "Too many requests right now. Please try again in a minute." };
       if (status === 402) return { plan: null, error: "AI credits have run out. Add credits in Settings → Plans & credits." };
       return { plan: null, error: "Could not read this blueprint. Try a clearer, straight-on image." };

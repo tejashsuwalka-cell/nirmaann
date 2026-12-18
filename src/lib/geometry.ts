@@ -8,6 +8,7 @@ export const OFFSET_Z = 260;
 export const WALL_THICKNESS = 14;
 export const DOOR_WIDTH = 40;
 export const WINDOW_WIDTH = 50;
+export const GARAGE_WIDTH = 50;
 
 export const snap = (v: number) => Math.round(v / GRID_SIZE) * GRID_SIZE;
 export const uid = (p: string) => `${p}_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
@@ -43,6 +44,7 @@ export const FURNITURE_SIZE = {
   bed: { w: 36, d: 42 },
   plant: { w: 14, d: 14 },
   tv_unit: { w: 36, d: 10 },
+  car: { w: 88, d: 36 },
 } as const;
 
 export function presetLayout(): Layout {
