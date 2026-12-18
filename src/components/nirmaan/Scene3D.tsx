@@ -11,7 +11,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Pill, SPRING } from "./Motion";
 
 /** What a parent can ask the 3D view to do. */
-export interface SceneHandle { /** Step inside at a plan point (canvas px); without one, the largest room. */ walk: (at?: { x: number; y: number } | null, storey?: number) => void; exit: () => void }
+export interface SceneHandle { /** Step inside at a plan point (canvas px); without one, the largest room. */ walk: (at?: { x: number; y: number } | null, storey?: number) => void; exit: () => void; /** Frame the whole model again the next time it is redrawn (after a different house is loaded). */ refit: () => void }
 
 interface Props { layout: Layout; preset: MaterialPreset; floorPreset?: FloorPreset; autoRotate: boolean; stack?: Layout[] | undefined; parallax?: boolean; enableZoom?: boolean; className?: string; /** Show a compass that turns with the camera; the number is where north sits on the plan. */ north?: number | undefined; /** Light the model from this sun position instead of the studio light. */ sun?: SunPosition | null | undefined; /** Show zoom and reset buttons over the model. */ controls?: boolean; /** Let people walk inside and step through plan, structure and furnished stages. */ explore?: boolean; /** Which floor of a stacked building a walk starts on. */ storey?: number; /** Set the building stage from outside (for example from scrolling); hides the stage buttons. */ stage?: Stage | undefined; onWalk?: ((walking: boolean) => void) | undefined; /** Roof, front, garden, road, trees and scenery around the house. */ outside?: Outside | undefined; /** Show the house finished from outside, roof on. Off keeps it open from above. */ exterior?: boolean | undefined; ref?: Ref<SceneHandle> }
 
@@ -68,7 +68,7 @@ export function Scene3D({ layout, preset, floorPreset = "oak", autoRotate, stack
   const azimuth = sun?.azimuth, elevation = sun?.elevation;
   useEffect(() => { viewer.current?.setSun(azimuth === undefined || elevation === undefined ? null : { azimuth, elevation }, north ?? 0); }, [azimuth, elevation, north]);
   const level = stacked ? storey : 0;
-  useImperativeHandle(handle, () => ({ walk: (at, floor) => viewer.current?.walk(at, floor ?? level), exit: () => viewer.current?.exitWalk() }), [level]);
+  useImperativeHandle(handle, () => ({ walk: (at, floor) => viewer.current?.walk(at, floor ?? level), exit: () => viewer.current?.exitWalk(), refit: () => { fitted.current = false; } }), [level]);
 
   const steer = (forward: number, turn: number) => viewer.current?.steer(forward, turn);
   const shown = ready && !error;

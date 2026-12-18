@@ -7,7 +7,7 @@ export const SCENERIES = { studio: "Studio", sunrise: "Sunrise", midday: "Midday
 export const GARDENS = { none: "No garden", lawn: "Lawn", flowers: "Flower beds", zen: "Gravel & stone", paved: "Paved court" } as const;
 export const TREES = { none: "No trees", few: "A few trees", many: "Many trees" } as const;
 /** How the entrance side of the house is dressed. */
-export const FRONTS = { plain: "Plain front", porch: "Porch with columns", veranda: "Covered veranda", modern: "Modern canopy & slats" } as const;
+export const FRONTS = { plain: "Plain front", porch: "Porch with columns", veranda: "Covered veranda", modern: "Modern canopy & slats", portico: "Grand portico & pediment", balconies: "Glass balconies on every floor", castle: "Castle towers & battlements" } as const;
 export type RoofType = keyof typeof ROOFS;
 export type Scenery = keyof typeof SCENERIES;
 export type Garden = keyof typeof GARDENS;

@@ -38,7 +38,8 @@ import { isCurved, wallLength } from "@/lib/arcs";
 import { CITIES, MONTHS, midMonthDay, solarPosition } from "@/lib/sun";
 import { EMPTY_PROFILE, profileKey, saveProfile, useProfile, type WorkspaceMode } from "@/lib/profile";
 import { directionName } from "@/lib/orientation";
-import { AiDialog, OutsidePanel, ReportDialog, type HouseReport } from "@/components/nirmaan/HouseTools";
+import { buildPreset, type HousePreset } from "@/lib/presets";
+import { AiDialog, OutsidePanel, PresetDialog, ReportDialog, type HouseReport } from "@/components/nirmaan/HouseTools";
 import { fixHouse } from "@/lib/rules";
 import { describeHouse, programText, programToFloors } from "@/lib/program";
 import { aiBuild } from "@/lib/ai-build.functions";
@@ -191,6 +192,16 @@ function Editor() {
       setReport({ title: usable ? "House changed" : "House built", note: res.note || `Drew ${rooms} rooms on ${out.floors.length} floor${out.floors.length > 1 ? "s" : ""}.`, changes: [], remaining: fixHouse(out.floors, { north: settings.north, roof: res.program.roof }).remaining });
     } catch (e) { toast.error(e instanceof Error && e.message.length < 120 ? e.message : "The AI builder could not finish. Please try again."); }
     finally { setAiBusy(false); }
+  };
+  const [presetOpen, setPresetOpen] = useState(false);
+  const loadPreset = (p: HousePreset) => {
+    if (scanning) return;
+    setPresetOpen(false);
+    if (!p.program) { update(presetLayout()); setSelected(null); return; }
+    scene.current?.exit(); scene.current?.refit();
+    applyHouse(buildPreset(p, settings.north), p.outside);
+    setPreset(p.finish); setExterior(true); setMode(m => (m === "2d" ? "split" : m));
+    toast.success(`${p.name} is ready. Press the footsteps button to walk inside.`);
   };
   const switchFloor = (i: number) => { const floor = allFloors[i]; if (scanning || i === active || !floor) return; setUndoHouse(null); setFloors(allFloors); setActive(i); history.reset(floor.layout); setSelected(null); setTool("select"); };
   const addFloor = () => { if (scanning) return; setUndoHouse(null); const next = [...allFloors, { id: `floor_${Date.now()}`, name: floorName(allFloors.length), layout: { ...emptyLayout(), walls: layout.walls.map(w => ({ ...w })) } }]; setFloors(next); setActive(next.length - 1); const added = next.at(-1); if (added) history.reset(added.layout); setSelected(null); toast.success("New floor added with the walls of the floor below"); };
@@ -371,7 +382,7 @@ function Editor() {
           <PopoverContent align="start" className="w-64 p-2"><p className="px-2 pb-2 pt-1 font-mono text-[10px] text-muted-foreground">FURNITURE LIBRARY</p><div className="grid grid-cols-2 gap-1">{MORE.map(m => <Button key={m.id} variant={tool === m.id ? "secondary" : "ghost"} size="sm" className="justify-start gap-2" aria-pressed={tool === m.id} onClick={() => { setTool(m.id); setSelected(null); setMoreOpen(false); }}><m.icon />{FURNITURE_LABEL[m.id as keyof typeof FURNITURE_LABEL]}</Button>)}</div></PopoverContent>
         </Popover>
         <Button variant="ghost" title="Delete the selected item (Delete key)" aria-label="Delete selected" disabled={!selected || mode === "3d"} className={`${TOOL_BUTTON} text-destructive`} onClick={deleteSelected}><Trash2 />Delete</Button>
-        <Button variant="ghost" title="Load sample room" aria-label="Preset" className={TOOL_BUTTON} onClick={() => { if (!layout.walls.length || confirm("Replace this layout with the sample room? You can undo this.")) { update(presetLayout()); setSelected(null); } }}><Wand2 />Preset</Button>
+        <Button variant="ghost" title="Load a ready-made house" aria-label="Preset" className={TOOL_BUTTON} onClick={() => setPresetOpen(true)}><Wand2 />Preset</Button>
         <Button variant="ghost" title="Clear layout" aria-label="Clear" className={`${TOOL_BUTTON} text-destructive`} onClick={() => { if (confirm("Clear this layout? You can undo this.")) { update(emptyLayout()); setSelected(null); } }}><Eraser />Clear</Button>
       </div></nav>
       <section className={`editor-stage relative min-w-0 ${mode === "split" ? "editor-split" : ""}`}>
@@ -418,6 +429,7 @@ function Editor() {
     </main>{scanning && <div className="absolute inset-0 z-10 flex items-start justify-center bg-background/90 pt-20"><LoadingStatus label="Reading blueprint" /></div>}</div>
     <AuditDrawer result={audit} onClose={() => setAudit(null)} />
     <AiDialog open={aiOpen} onOpenChange={setAiOpen} busy={aiBusy} left={aiLeft} hasHouse={allFloors.some(f => f.layout.walls.length > 0)} canEdit={!!describeHouse(allFloors.map(f => f.layout))?.program.floors.some(f => f.rooms.length)} onSubmit={askAi} />
+    <PresetDialog open={presetOpen} onOpenChange={setPresetOpen} hasHouse={allFloors.some(f => f.layout.walls.length > 0)} onPick={loadPreset} />
     <ReportDialog report={report} onClose={() => setReport(null)} onUndo={undoHouseChange} canUndo={!!undoHouse || (!!report?.changes.length && history.canUndo)} />
     {presenting && <Presentation name={name || "Untitled Project"} floors={allFloors} settings={settings} onOutside={outside => patchSettings({ outside })} units={units} business={profile?.business_name} logo={profile?.logo} onClose={() => setPresenting(false)} />}
     <Dialog open={shareOpen} onOpenChange={setShareOpen}><DialogContent className="sm:max-w-md">

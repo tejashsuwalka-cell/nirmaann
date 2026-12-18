@@ -58,4 +58,5 @@ use the editor.
 - 3D detail is procedural (no model downloads); scans call `@lovable.dev/ai-gateway`; rooms and walk collisions live in pure src/lib/rooms.ts.
 - House rules are pure src/lib/rules.ts (`checkHouse`/`fixHouse`) shared by Audit, canvas, AI and the shared page; AI exchanges only the room list in src/lib/program.ts to keep answers small.
 - `settings.outside` (roof, front, garden, scenery) is built in src/lib/outdoor3d.ts; the viewer draws on demand, so new viewer setters must call `touch`.
+- Ready-made houses are room lists in src/lib/presets.ts drawn through `programToFloors`, so presets, AI houses and auto-fix share one builder; whole-building dressings (portico, balconies, castle towers) are `FRONTS` built in outdoor3d.ts from the building height.
 <!-- AGENT-MEMORY:END -->

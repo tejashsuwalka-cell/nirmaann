@@ -93,10 +93,50 @@ export function buildRoof(type: RoofType, minX: number, minY: number, maxX: numb
 export interface Entrance { /** Door centre in model coordinates. */ x: number; z: number; /** Unit direction pointing out of the house. */ nx: number; nz: number; width: number }
 const DOOR_H = 44;
 /** The dressed entrance. Built facing +z with the door at the origin; the caller turns it to the door. */
-export function buildFront(style: Outside["front"], reach: number) {
+/** `shift` is how far the middle of the front wall lies from the door, so wide pieces sit on the wall rather than on the door. */
+export function buildFront(style: Outside["front"], reach: number, height = DOOR_H + 12, storeys = 1, shift = 0) {
   const g = new THREE.Group();
   if (style === "plain") return g;
   const stone = mat("#cfcbc3", 0.85), white = mat("#f1efea", 0.7), dark = mat("#26292c", 0.5, 0.4), wood = mat("#9c7248", 0.55);
+  if (style === "portico") {
+    // Columns the full height of the house under a triangular pediment, on broad steps.
+    const wide = Math.min(220, Math.max(120, reach * 0.4)), deep = 52, n = wide > 170 ? 6 : 4, top = height + 2;
+    g.add(box(wide + 12, 3, deep, stone, 0, 0.2, 7 + deep / 2));
+    for (let i = 1; i <= 3; i++) g.add(box(wide + 12 - i * 4, 1.2, 8, stone, 0, 1.2 - i * 0.9, 7 + deep + i * 6));
+    for (let i = 0; i < n; i++) { const x = -wide / 2 + 8 + ((wide - 16) * i) / (n - 1); g.add(cyl(3.2, 3.8, top - 2, white, x, top / 2 + 0.7, 7 + deep - 8, 24)); g.add(box(10, 2.4, 10, white, x, 2.9, 7 + deep - 8)); g.add(box(9, 2, 9, white, x, top - 0.6, 7 + deep - 8)); }
+    g.add(box(wide + 8, 7, deep + 2, white, 0, top + 3.5, 7 + deep / 2));
+    const tri = new THREE.Shape(); tri.moveTo(-wide / 2 - 8, 0); tri.lineTo(wide / 2 + 8, 0); tri.lineTo(0, wide * 0.17); tri.closePath();
+    g.add(put(new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: deep + 4, bevelEnabled: false }), white), 0, top + 7, 6));
+    return g;
+  }
+  if (style === "balconies") {
+    // A canopy over the door and a glass-railed balcony at every upper floor.
+    const wide = Math.max(90, reach - 30), glass = new THREE.MeshStandardMaterial({ color: "#bcd6e2", roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.4 }), step = height / Math.max(1, storeys);
+    g.add(box(110, 2.4, 44, dark, 0, DOOR_H + 9, 29));
+    for (const s of [-1, 1]) g.add(box(2, DOOR_H + 9, 2, dark, s * 52, (DOOR_H + 9) / 2, 48));
+    g.add(box(110, 2.4, 40, stone, 0, 0.2, 27));
+    for (let i = 1; i < storeys; i++) {
+      const y = step * i, out = 26 + (i % 2) * 8;
+      g.add(box(wide, 3, out, stone, shift, y, 7 + out / 2));
+      g.add(box(wide, 16, 0.8, glass, shift, y + 9.5, 7 + out - 1, false));
+      for (const s of [-1, 1]) g.add(box(0.8, 16, out - 2, glass, shift + s * (wide / 2 - 0.4), y + 9.5, 7 + out / 2, false));
+      g.add(box(wide, 1, 1.4, dark, shift, y + 18, 7 + out - 1, false));
+    }
+    return g;
+  }
+  if (style === "castle") {
+    // A gatehouse: two square turrets with battlements and an arch over the door.
+    const tall = Math.min(height, DOOR_H + 60) + 30, rock = mat("#a9a59c", 0.95);
+    for (const s of [-1, 1]) {
+      g.add(box(26, tall, 30, rock, s * 44, tall / 2, 20));
+      for (const [mx, mz] of [[-9, -11], [9, -11], [-9, 11], [9, 11], [0, 11]] as const) g.add(box(7, 7, 7, rock, s * 44 + mx, tall + 3.5, 20 + mz));
+      g.add(box(3, 14, 1, dark, s * 44, tall * 0.55, 35.4, false));
+    }
+    g.add(box(62, 16, 22, rock, 0, DOOR_H + 20, 18));
+    for (const x of [-22, -7, 7, 22]) g.add(box(7, 6, 7, rock, x, DOOR_H + 31, 25));
+    g.add(box(70, 2, 44, stone, 0, 0.2, 29));
+    return g;
+  }
   const wide = style === "veranda" ? Math.min(220, Math.max(110, reach)) : style === "porch" ? 84 : 96, deep = style === "veranda" ? 46 : 38;
   g.add(box(wide, 3, deep, stone, 0, 0.2, 7 + deep / 2));
   g.add(box(Math.min(wide, 70), 1.6, 9, stone, 0, -0.5, 7 + deep + 4.5));
@@ -120,6 +160,25 @@ export function buildFront(style: Outside["front"], reach: number) {
   return g;
 }
 
+/** Round corner towers with pointed roofs, and battlements along the top of the walls. `rim` is the top of the parapet, or null under a sloped roof. */
+export function buildCastle(minX: number, minY: number, maxX: number, maxY: number, height: number, rim: number | null) {
+  const g = new THREE.Group(), rock = mat("#a9a59c", 0.95), slate = mat("#4a566b", 0.7), dark = mat("#26292c", 0.6), r = 30, tall = height + 46;
+  for (const [x, z] of [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]] as const) {
+    g.add(cyl(r, r + 2, tall, rock, x, tall / 2, z, 28));
+    g.add(cyl(r + 4, r + 1, 8, rock, x, tall + 2, z, 28));
+    g.add(cyl(0, r + 6, 62, slate, x, tall + 37, z, 28));
+    const ox = x === minX ? -1 : 1, oz = z === minY ? -1 : 1;
+    for (let y = 40; y < tall - 10; y += 57) { const slit = box(3, 16, 1.2, dark, x + ox * r * 0.72, y, z + oz * r * 0.72, false); slit.rotation.y = Math.atan2(ox, oz); g.add(slit); }
+  }
+  if (rim !== null) {
+    const spots: { x: number; y: number; z: number; s: number; turn?: number }[] = [];
+    for (let x = minX + r + 6; x <= maxX - r - 6; x += 16) for (const z of [minY - 6, maxY + 6]) spots.push({ x, y: rim + 3.5, z, s: 1 });
+    for (let z = minY + r + 6; z <= maxY - r - 6; z += 16) for (const x of [minX - 6, maxX + 6]) spots.push({ x, y: rim + 3.5, z, s: 1, turn: Math.PI / 2 });
+    if (spots.length) g.add(scatter(new THREE.BoxGeometry(9, 7, 5.5), mat("#ecebe7", 0.9), spots));
+  }
+  return g;
+}
+
 export interface Plot { minX: number; minY: number; maxX: number; maxY: number; entrance: Entrance | null }
 type TreeKind = "round" | "palm" | "pine";
 /** Garden, road, path and trees around the house, on the ground at y = 0. */
@@ -134,7 +193,8 @@ export function buildGrounds(o: Outside, plot: Plot) {
   const doorAlong = e ? (e.x - cx) * tx + (e.z - cz) * tz : 0;
   if (o.garden !== "none") {
     const ground = { lawn: mat("#7fa35c", 1), flowers: mat("#7fa35c", 1), zen: mat("#d9d2c2", 1), paved: mat("#bdb7ab", 0.85) }[o.garden];
-    lay(0, 0, halfAlong * 2 + margin * 2, halfOut * 2 + margin * 2, ground, 0.1, 0.5);
+    // Kept just under the floor slab, so the garden never shows through the floor indoors.
+    lay(0, 0, halfAlong * 2 + margin * 2, halfOut * 2 + margin * 2, ground, -0.5, 0.5);
     // A path from the door to the edge of the plot.
     const stone = mat(o.garden === "paved" ? "#a39c8f" : "#cbc5b8", 0.9);
     if (o.garden === "zen") for (let s = halfOut + 16; s < frontAt - 8; s += 22) lay(doorAlong + (rand() - 0.5) * 6, s, 26, 14, stone, 0.5, 0.8);

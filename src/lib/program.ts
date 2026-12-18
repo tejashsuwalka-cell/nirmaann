@@ -70,13 +70,15 @@ function furnish(r: ProgramRoom, x0: number, y0: number, x1: number, y1: number)
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0;
   const f = (type: FurnitureType, x: number, y: number, rotation = 0): FurnitureItem => ({ id: uid("f"), type, x: Math.round(x), y: Math.round(y), rotation, scale: 1 });
   switch (r.k) {
-    case "living": return [f("rug", cx, y1 - 42), f("sofa", cx, y1 - 10, 180), f("coffee_table", cx, y1 - 36), f("tv_unit", cx, y0 + 6), ...(w > 110 ? [f("armchair", x0 + 14, cy), f("lamp", x1 - 8, y1 - 8)] : []), f("plant", x0 + 10, y0 + 10)];
-    case "bedroom": return [f("bed", cx, y0 + 22), ...(h > 80 ? [f("wardrobe", w > 90 ? x0 + 24 : cx, y1 - 7, 180)] : []), ...(w > 100 ? [f("lamp", x1 - 8, y0 + 8)] : [])];
-    case "kitchen": return [f("kitchen", w > 66 ? x0 + 32 : cx, y0 + 7.5), ...(w > 100 && h > 90 ? [f("dining", cx, y1 - 28)] : [])];
-    case "dining": return [f("dining", cx, cy), f("plant", x1 - 10, y0 + 10)];
-    case "bathroom": return [f("toilet", x0 + 10, y0 + 8), f("basin", x1 - 12, y0 + 6)];
+    // Grand rooms (wider than about 8 m) get a second group of furniture, so they never look empty.
+    case "living": return [f("rug", cx, y1 - 42), f("sofa", cx, y1 - 10, 180), f("coffee_table", cx, y1 - 36), f("tv_unit", cx, y0 + 6), ...(w > 110 ? [f("armchair", x0 + 14, cy), f("lamp", x1 - 8, y1 - 8)] : []), f("plant", x0 + 10, y0 + 10), ...(w > 150 ? [f("armchair", x1 - 14, cy, 180), f("plant", x1 - 10, y0 + 10), f("lamp", x0 + 8, y1 - 8)] : []), ...(w > 230 ? [f("sofa", cx - w / 3, y1 - 10, 180), f("sofa", cx + w / 3, y1 - 10, 180)] : [])];
+    case "bedroom": return [f("bed", cx, y0 + 22), ...(h > 80 ? [f("wardrobe", w > 90 ? x0 + 24 : cx, y1 - 7, 180)] : []), ...(w > 100 ? [f("lamp", x1 - 8, y0 + 8)] : []), ...(w > 140 && h > 140 ? [f("rug", cx, y0 + 70), f("armchair", x1 - 14, y1 - 14, 180), f("desk", x1 - 18, cy, 90)] : [])];
+    case "kitchen": return [f("kitchen", w > 66 ? x0 + 32 : cx, y0 + 7.5), ...(w > 100 && h > 90 ? [f("dining", cx, y1 - 28)] : []), ...(w > 130 ? [f("kitchen", x1 - 32, y0 + 7.5)] : [])];
+    case "dining": return w > 230 ? [f("dining", cx - w / 4, cy), f("dining", cx + w / 4, cy), f("rug", cx, cy), f("plant", x1 - 10, y0 + 10), f("plant", x0 + 10, y0 + 10), f("lamp", x1 - 8, y1 - 8)] : [f("dining", cx, cy), f("plant", x1 - 10, y0 + 10)];
+    case "bathroom": return [f("toilet", x0 + 10, y0 + 8), f("basin", x1 - 12, y0 + 6), ...(w > 80 && h > 80 ? [f("plant", x1 - 10, y1 - 10)] : [])];
     case "garage": return [f("car", cx, cy, w >= h ? 0 : 90)];
-    case "study": return [f("desk", cx, y0 + 12), f("plant", x1 - 10, y1 - 10)];
+    case "study": return [f("desk", cx, y0 + 12), f("plant", x1 - 10, y1 - 10), ...(w > 80 && h > 100 ? [f("wardrobe", cx, y1 - 7, 180), f("armchair", x0 + 14, cy)] : [])];
+    case "hall": return w > 70 && h > 70 ? [f("rug", cx, cy), f("plant", x0 + 10, y0 + 10), ...(w > 150 || h > 150 ? [f("lamp", x1 - 8, y1 - 8), f("armchair", x1 - 14, cy, 180)] : [])] : [];
     default: return [];
   }
 }

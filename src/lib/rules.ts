@@ -118,7 +118,7 @@ function runs(layout: Layout, plan: RoomPlan): Run[] {
 /** Cut an opening in the best stretch of wall that `score` likes; returns its position or null. */
 function place(layout: Layout, plan: RoomPlan, width: number, score: (r: Run) => number) {
   const ranked = runs(layout, plan).map(r => ({ r, s: score(r) })).filter(c => c.s > 0 && c.r.to - c.r.from >= width + 4).sort((p, q) => q.s - p.s || (q.r.to - q.r.from) - (p.r.to - p.r.from));
-  for (const { r } of ranked) for (const k of [0.5, 0.3, 0.7]) {
+  for (const { r } of ranked) for (const k of [0.5, 0.3, 0.7, 0.2, 0.8, 0.12, 0.88]) {
     const t = r.from + (r.to - r.from) * k, len = Math.hypot(r.wall.x2 - r.wall.x1, r.wall.y2 - r.wall.y1);
     const at = openingPosition(layout, r.wall.x1 + ((r.wall.x2 - r.wall.x1) * t) / len, r.wall.y1 + ((r.wall.y2 - r.wall.y1) * t) / len, width, undefined, r.wall.id);
     if (at) return at;

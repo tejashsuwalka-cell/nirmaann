@@ -12,7 +12,7 @@ import { storeyElevations } from './storey-geometry';
 import { canStand, detectRooms } from './rooms';
 import { mainEntrance } from './rules';
 import { DEFAULT_OUTSIDE, type Outside } from './settings';
-import { LOOKS, buildFront, buildGrounds, buildRoof, buildSky, buildStairs, slabShape, type Entrance } from './outdoor3d';
+import { LOOKS, buildCastle, buildFront, buildGrounds, buildRoof, buildSky, buildStairs, slabShape, type Entrance } from './outdoor3d';
 
 export type MaterialPreset = "oak" | "concrete" | "glass" | "sage" | "brick" | "plaster";
 export type FloorPreset = "oak" | "walnut" | "tile" | "terrazzo";
@@ -801,17 +801,19 @@ export function createViewer(container: HTMLElement, opts: { autoRotate?: boolea
     const box3 = base.root.userData["bounds"] as { minX: number; minY: number; maxX: number; maxY: number } | undefined, door = mainEntrance(base.layout);
     if (!box3) return;
     const entrance: Entrance | null = door ? { x: door.x - OFFSET_X, z: door.y - OFFSET_Z, nx: door.nx, nz: door.ny, width: door.width } : null;
-    const key = JSON.stringify([outside, box3, entrance, base.layout.walls.length > 0]);
+    const crown = storeys.at(-1), height = (crown?.y ?? 0) + ((crown?.root.userData["top"] as number | undefined) ?? WALL_H);
+    const key = JSON.stringify([outside, box3, entrance, base.layout.walls.length > 0, height, storeys.length]);
     if (key === outdoorKey) return;
     outdoorKey = key;
     for (const group of [outdoor, heavens]) { for (const child of [...group.children]) { group.remove(child); disposeTree(child); } }
     frontDirection.set(entrance?.nx ?? 0, 0, entrance?.nz ?? 1);
     if (base.layout.walls.length) {
       if (entrance && outside.front !== "plain") {
-        const front = buildFront(outside.front, (Math.abs(entrance.nz) * (box3.maxX - box3.minX) + Math.abs(entrance.nx) * (box3.maxY - box3.minY)) - 20);
+        const front = buildFront(outside.front, (Math.abs(entrance.nz) * (box3.maxX - box3.minX) + Math.abs(entrance.nx) * (box3.maxY - box3.minY)) - 20, height, storeys.length, ((box3.minX + box3.maxX) / 2 - entrance.x) * entrance.nz - ((box3.minY + box3.maxY) / 2 - entrance.z) * entrance.nx);
         front.position.set(entrance.x, 0, entrance.z); front.rotation.y = Math.atan2(entrance.nx, entrance.nz);
         outdoor.add(front);
       }
+      if (outside.front === "castle") outdoor.add(buildCastle(box3.minX, box3.minY, box3.maxX, box3.maxY, height, outside.roof === "terrace" ? height + 24 : outside.roof === "flat" ? height + 10 : null));
       outdoor.add(buildGrounds(outside, { ...box3, entrance }));
     }
     const l = mood();

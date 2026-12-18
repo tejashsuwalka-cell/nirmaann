@@ -7,6 +7,7 @@ import { HouseLoader } from "./HouseLoader";
 import { supabase } from "@/integrations/supabase/client";
 import { FRONTS, GARDENS, ROOFS, SCENERIES, TREES, type Outside } from "@/lib/settings";
 import type { Issue } from "@/lib/rules";
+import { HOUSE_PRESETS, type HousePreset } from "@/lib/presets";
 
 export interface HouseReport { title: string; note?: string | undefined; changes: string[]; remaining: Issue[] }
 
@@ -64,4 +65,26 @@ export function OutsidePanel({ value, onChange, exterior, onExterior }: { value:
       <label className="flex items-end justify-between gap-2 pb-2 text-xs text-muted-foreground"><span>Road in front</span><Switch checked={value.road} onCheckedChange={road => onChange({ ...value, road })} aria-label="Road in front" /></label>
     </div>
   </section>;
+}
+
+/** A small drawing of a preset's ground floor, straight from its room list. */
+function MiniPlan({ preset }: { preset: HousePreset }) {
+  const rooms = preset.program?.floors[0]?.rooms ?? [{ k: "living" as const, x: 0, y: 0, w: 7, h: 6 }];
+  const w = Math.max(...rooms.map(r => r.x + r.w)), h = Math.max(...rooms.map(r => r.y + r.h));
+  return <svg viewBox={`-1 -1 ${w + 2} ${h + 2}`} aria-hidden="true" className="h-24 w-full text-foreground">{rooms.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} fill={r.k === "hall" ? "none" : "currentColor"} fillOpacity={0.06} stroke="currentColor" strokeWidth={0.28} />)}</svg>;
+}
+
+/** Ready-made houses: pick one and it is drawn on every floor, furnished, with its roof and surroundings. */
+export function PresetDialog({ open, onOpenChange, hasHouse, onPick }: { open: boolean; onOpenChange: (open: boolean) => void; /** Something is already drawn. */ hasHouse: boolean; onPick: (preset: HousePreset) => void }) {
+  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="flex max-h-[88dvh] flex-col sm:max-w-2xl">
+    <DialogHeader><DialogTitle className="font-display text-3xl font-medium">Ready-made houses</DialogTitle><DialogDescription>Pick a house and it is drawn on every floor with doors, windows, stairs and furniture. Walk inside it, then change anything you like.{hasHouse ? " This replaces what is drawn in this project; you can undo it." : ""}</DialogDescription></DialogHeader>
+    <div className="grid min-h-0 flex-1 gap-2 overflow-y-auto sm:grid-cols-2">{HOUSE_PRESETS.map(p => {
+      const floors = p.program?.floors.length ?? 1, rooms = p.program?.floors.reduce((n, f) => n + f.rooms.length, 0) ?? 1;
+      return <button key={p.id} type="button" onClick={() => onPick(p)} aria-label={`Load ${p.name}`} className="press rounded-md border border-border p-3 text-left hover:bg-secondary/50 focus-visible:outline-2 focus-visible:outline-ring">
+        <MiniPlan preset={p} />
+        <span className="mt-2 flex items-baseline justify-between gap-2"><span className="font-display text-xl">{p.name}</span><span className="shrink-0 font-mono text-[10px] text-muted-foreground">{rooms} {rooms > 1 ? "ROOMS" : "ROOM"} · {floors} {floors > 1 ? "FLOORS" : "FLOOR"}</span></span>
+        <span className="mt-1 block text-xs text-muted-foreground">{p.about}</span>
+      </button>;
+    })}</div>
+  </DialogContent></Dialog>;
 }
