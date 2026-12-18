@@ -1,5 +1,5 @@
 import type { Layout } from "./layout-types";
-import { GRID_SIZE, nearestWall } from "./geometry";
+import { FURNITURE_SIZE, GRID_SIZE, nearestWall } from "./geometry";
 import { isCurved, wallLength, wallMid, wallPoints } from "./arcs";
 import { formatArea, formatLength, type Units } from "./units";
 import { doorMirror } from "./door-geometry";
@@ -8,7 +8,7 @@ export interface BlueprintColors { paper: string; ink: string; faint: string }
 export interface BlueprintBrand { name?: string | undefined; registration?: string | undefined; phone?: string | undefined; logo?: string | null | undefined }
 export interface BlueprintMeta { title: string; floor: string; date: string; units?: Units | undefined; /** Degrees north is turned clockwise from the top of the sheet. */ north?: number | undefined; brand?: BlueprintBrand | undefined }
 
-/** Pure SVG drafting sheet: walls, openings, dimensions, title block. */
+/** Pure SVG drafting sheet: walls, openings, furnishings, dimensions, title block. */
 export function blueprintSvg(layout: Layout, meta: BlueprintMeta, c: BlueprintColors) {
   const units = meta.units ?? "m";
   const pts = layout.walls.flatMap(w => wallPoints(w, 16).map(p => [p.x, p.y]));
@@ -56,6 +56,20 @@ export function blueprintSvg(layout: Layout, meta: BlueprintMeta, c: BlueprintCo
   };
   layout.windows.forEach(w => opening(w, "window"));
   layout.doors.forEach(d => opening(d, "door"));
+  // Furnishings and cars as plain line symbols, matching the plan on screen.
+  for (const f of layout.furniture) {
+    const size = FURNITURE_SIZE[f.type];
+    if (!size) continue;
+    const { w, d } = size;
+    const r = (x: number, y: number, ww: number, hh: number, rx = 2) => `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" rx="${rx}" fill="${c.paper}" stroke="${c.ink}" stroke-width="0.8"/>`;
+    const cw = (w - 10) / 3;
+    const body = f.type === "sofa" ? r(-w / 2, -d / 2, w, d, 3) + r(-w / 2, -d / 2, w, 5, 1) + [0, 1, 2].map(i => r(-w / 2 + 5 + i * cw, -d / 2 + 5, cw, d - 6.5)).join("")
+      : f.type === "bed" ? r(-w / 2, -d / 2, w, d) + r(-w / 2 + 3, -d / 2 + 5, w / 2 - 5, 7) + r(2, -d / 2 + 5, w / 2 - 5, 7) + `<line x1="${-w / 2}" y1="${-d / 2 + 16}" x2="${w / 2}" y2="${-d / 2 + 16}" stroke="${c.ink}" stroke-width="0.8"/>`
+      : f.type === "plant" ? `<circle r="${w / 2}" fill="${c.paper}" stroke="${c.ink}" stroke-width="0.8"/><circle r="${w / 5}" fill="none" stroke="${c.ink}" stroke-width="0.8"/>`
+      : f.type === "car" ? r(-w / 2, -d / 2, w, d, 9) + r(-w / 2 + 18, -d / 2 + 4, 42, d - 8, 5) + r(-w / 2 + 28, -d / 2 + 6, 22, d - 12, 3)
+      : r(-w / 2, -d / 2, w, d, 1) + `<line x1="${-w / 2 + 3}" y1="${-d / 2 + 3}" x2="${w / 2 - 3}" y2="${-d / 2 + 3}" stroke="${c.ink}" stroke-width="1.5"/>`;
+    out.push(`<g data-item="${f.type}" transform="translate(${tx(f.x)} ${ty(f.y)}) rotate(${f.rotation}) scale(${f.scale})">${body}</g>`);
+  }
   const area = ((maxX - minX) * (maxY - minY)) / (GRID_SIZE * GRID_SIZE);
   const by = H - 80;
   out.push(`<rect x="10" y="${by}" width="${W - 20}" height="70" fill="none" stroke="${c.ink}" stroke-width="1.5"/>`);

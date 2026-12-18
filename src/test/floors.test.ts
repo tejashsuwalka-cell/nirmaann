@@ -62,6 +62,11 @@ describe("blueprint export", () => {
     expect(sheet("garage")).not.toContain(" A60 60 ");
     expect(sheet()).toContain(" A60 60 ");
   });
+  it("shows cars and furniture on the downloaded sheet, turned as drawn", () => {
+    const { svg } = blueprintSvg({ walls: [{ id: "a", x1: 0, y1: 0, x2: 240, y2: 0, thickness: 14 }], doors: [], windows: [], furniture: [{ id: "c", type: "car", x: 100, y: 80, rotation: 90, scale: 1 }, { id: "s", type: "sofa", x: 40, y: 40, rotation: 0, scale: 1 }] }, { title: "T", floor: "Ground", date: "x" }, { paper: "white", ink: "black", faint: "gray" });
+    expect(svg).toMatch(/data-item="car" transform="translate\([\d. ]+\) rotate\(90\) scale\(1\)"/);
+    expect(svg).toContain('data-item="sofa"');
+  });
   it("gives curved dimensions a paper backing so wall ink cannot hide them", () => {
     const { svg } = blueprintSvg({ walls: [{ id: "a", x1: 0, y1: 0, x2: 240, y2: 0, thickness: 14, curve: 20 }], doors: [], windows: [], furniture: [] }, { title: "T", floor: "Ground", date: "x" }, { paper: "white", ink: "black", faint: "gray" });
     expect(svg).toContain('height="14" fill="white"/><text');
