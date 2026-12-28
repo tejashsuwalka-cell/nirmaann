@@ -52,9 +52,9 @@ export function Presentation({ name, floors, settings, units, business, logo, on
       </div>
       <Button variant="outline" size="sm" className="shrink-0" onClick={onClose} aria-label="Close presentation"><X /><span className="hidden sm:inline">Close</span></Button>
     </header>
-    <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="presentation-body grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="presentation-stage relative min-h-0">
-        <Scene3D ref={scene} layout={floor.layout} stack={stack} storey={active} preset="oak" autoRotate={orbit} north={settings.north} sun={sun} outside={outside} exterior={exterior} controls explore onWalk={setWalking} className="h-[56dvh] min-h-[330px] w-full lg:h-full" />
+        <Scene3D ref={scene} layout={floor.layout} stack={stack} storey={active} preset="oak" autoRotate={orbit} north={settings.north} sun={sun} outside={outside} exterior={exterior} controls explore onWalk={setWalking} className="presentation-scene h-[56dvh] min-h-[330px] w-full lg:h-full" />
         {!walking && <Button className="absolute bottom-3 right-3" size="sm" variant="outline" onClick={() => setOrbit(o => !o)} aria-label={orbit ? "Pause orbit" : "Start orbit"}>{orbit ? <Pause /> : <Play />}{orbit ? "Pause" : "Orbit"}</Button>}
       </div>
       <aside className="space-y-6 border-t border-border p-4 sm:p-6 lg:overflow-y-auto lg:border-l lg:border-t-0">

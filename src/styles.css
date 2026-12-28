@@ -322,6 +322,20 @@ html:has(.front-page) { scroll-behavior: smooth; }
   .split-scene { height: 420px; }
 }
 
+/* On phones the presentation scrolls as one document. Do not squeeze the model
+   into the space left by the schedule: its canvas must stay inside its stage. */
+@media (max-width: 767.98px) {
+  .presentation { overscroll-behavior-y: contain; }
+  .presentation > header { position: sticky; top: 0; z-index: 20; background: var(--background); }
+  .presentation-body { display: block; flex: 0 0 auto; }
+  .presentation-stage { height: clamp(330px, 56svh, 520px); overflow: hidden; isolation: isolate; }
+  .presentation-scene { height: 100%; min-height: 0; }
+  /* Give the stage selector its own row above zoom/walk and compass controls. */
+  .presentation-scene .scene-controls,
+  .presentation-scene .compass { top: 60px; }
+  .presentation-body > aside { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+}
+
 .house-loader path { stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: house-base 2.8s ease-in-out infinite; }
 .house-loader .house-loader-walls { animation-name: house-walls; }
 .house-loader .house-loader-roof { animation-name: house-roof; }

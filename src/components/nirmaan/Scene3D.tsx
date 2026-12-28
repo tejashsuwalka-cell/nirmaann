@@ -75,7 +75,7 @@ export function Scene3D({ layout, preset, floorPreset = "oak", autoRotate, stack
   return <div className={`relative ${className ?? ""}`} aria-busy={!ready && !error}>
     <div ref={ref} className="h-full w-full" />
     {north !== undefined && <Compass live angle={north} roseRef={rose} className="pointer-events-none absolute right-3 top-3" />}
-    {controls && shown && <div className="absolute left-3 top-3 flex flex-col gap-1">
+    {controls && shown && <div className="scene-controls absolute left-3 top-3 flex flex-col gap-1">
       {walking
         ? <Button type="button" size="sm" className="h-9 gap-1.5 px-3" aria-label="Leave walk" onClick={() => viewer.current?.exitWalk()}><X />Exit</Button>
         : <>{([["Zoom in 3D", Plus, () => viewer.current?.zoomBy(0.75)], ["Zoom out 3D", Minus, () => viewer.current?.zoomBy(1.33)], ["Reset 3D view", Scan, () => viewer.current?.resetView()]] as const).map(([name, Icon, act]) => <Button key={name} type="button" size="icon" variant="outline" className="size-9 bg-popover/90" aria-label={name} title={name} onClick={act}><Icon /></Button>)}
